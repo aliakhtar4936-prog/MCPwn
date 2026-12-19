@@ -1,0 +1,8 @@
+include LICENSE
+include README.md
+include CHANGELOG.md
+include requirements.txt
+recursive-include agentpwn *.yaml
+recursive-include demo_lab *.txt
+recursive-include demo_lab/docs *
+recursive-include tests *.py
