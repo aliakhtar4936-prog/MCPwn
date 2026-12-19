@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+audit_report.html
+demo_output.svg
+enum_report.json
+*.sqlite
+.DS_Store
+*.svg

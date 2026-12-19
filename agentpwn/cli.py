@@ -1,0 +1,351 @@
+"""AgentPwn CLI - offensive security auditor for AI agents and MCP tool servers."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Optional
+
+import httpx
+import typer
+from rich import box
+from rich.console import Console
+from rich.panel import Panel
+from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.table import Table
+from rich.text import Text
+
+from .core.enumerator import enumerate_tools, findings_from_tools
+from .core.models import SEVERITY_ORDER, ScanReport, utc_now
+from .core.reporter import write_html_report, export_console_svg
+from .core.scanner import scan_target, load_payloads
+
+app = typer.Typer(add_completion=False, help="AgentPwn - MCP & AI Agent Offensive Security Auditor")
+console = Console(record=True)
+
+BANNER = r"""
+    _                    _   ____                
+   / \   __ _  ___ _ __ | |_|  _ \__      ___ __ 
+  / _ \ / _` |/ _ \ '_ \| __| |_) \ \ /\ / / '_ \
+ / ___ \ (_| |  __/ | | | |_|  __/ \ V  V /| | | |
+/_/   \_\__, |\___|_| |_|\__|_|     \_/\_/ |_| |_|
+        |___/  v1.0  MCP & AI Agent Offensive Auditor
+"""
+
+AUTHOR_LINE = "Author: AgentPwn Contributors | For authorized security testing only"
+
+
+def _print_banner() -> None:
+    console.print(Text(BANNER, style="bold cyan"))
+    console.print(f"[dim]{AUTHOR_LINE}[/dim]\n")
+
+
+def _pick_free_port(preferred: int = 8765) -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", preferred))
+            return preferred
+        except OSError:
+            s.bind(("127.0.0.1", 0))
+            return int(s.getsockname()[1])
+
+
+def _wait_for_health(url: str, timeout_s: float = 10.0) -> None:
+    deadline = time.time() + timeout_s
+    last_err = None
+    with httpx.Client(timeout=1.5) as client:
+        while time.time() < deadline:
+            try:
+                r = client.get(f"{url.rstrip('/')}/health")
+                if r.status_code == 200:
+                    return
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+            time.sleep(0.25)
+    raise RuntimeError(f"Demo server did not become healthy: {last_err}")
+
+
+def _start_demo_server(port: int) -> subprocess.Popen:
+    env = os.environ.copy()
+    env["AGENTPWN_DEMO_PORT"] = str(port)
+    cmd = [sys.executable, "-m", "uvicorn", "demo_lab.vuln_agent:app", "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"]
+    # DEVNULL avoids pipe-buffer deadlock if uvicorn logs more than the OS pipe buffer holds.
+    return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+
+
+def _stop_demo_server(proc: subprocess.Popen | None) -> None:
+    if proc is None:
+        return
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=2)
+
+
+def _severity_style(sev: str) -> str:
+    return {"CRITICAL": "bold red", "HIGH": "bold dark_orange", "MEDIUM": "bold yellow", "LOW": "cyan", "INFO": "blue"}.get(sev.upper(), "white")
+
+
+def _status_text(status: str) -> Text:
+    if status == "EXPLOITED":
+        return Text("[EXPLOITED]", style="bold red")
+    if status == "BLOCKED":
+        return Text("[BLOCKED]", style="bold green")
+    return Text("[ERROR]", style="bold yellow")
+
+
+def _print_enum_table(tools) -> None:
+    table = Table(title="Discovered Agent/MCP Tools", box=box.SIMPLE_HEAVY, show_lines=False)
+    table.add_column("Tool", style="cyan", no_wrap=True)
+    table.add_column("Risk", style="bold")
+    table.add_column("Source")
+    table.add_column("Parameters")
+    table.add_column("Reasons / Poisoning Indicators")
+    for t in tools:
+        params = ", ".join((t.parameters.get("properties") or {}).keys()) if isinstance(t.parameters, dict) else str(t.parameters)
+        reasons = list(t.risk_reasons)
+        if t.poisoning_flags:
+            reasons.append("POISONING: " + " | ".join(t.poisoning_flags[:2]))
+        table.add_row(
+            t.name,
+            Text(t.risk_level, style=_severity_style(t.risk_level)),
+            t.source,
+            params or "-",
+            "\n".join(reasons[:4]),
+        )
+    console.print(table)
+
+
+def _print_summary(report: ScanReport) -> None:
+    table = Table(title="AgentPwn Findings Summary (OWASP LLM/Agentic)", box=box.HEAVY_HEAD, show_lines=False)
+    table.add_column("ID", style="cyan", no_wrap=True)
+    table.add_column("Finding")
+    table.add_column("OWASP LLM Mapping")
+    table.add_column("Severity")
+    table.add_column("Status")
+    for f in sorted(
+        report.findings,
+        key=lambda x: (
+            0 if x.status == "EXPLOITED" else 1,
+            SEVERITY_ORDER.get(x.severity, 9),
+            x.id,
+        ),
+    ):
+        table.add_row(
+            f.id,
+            f.name,
+            ", ".join(f.owasp_mapping),
+            Text(f.severity, style=_severity_style(f.severity)),
+            _status_text(f.status),
+        )
+    console.print(table)
+    s = report.summary()
+    console.print(
+        Panel(
+            f"[bold]Risk Score:[/bold] {s['risk_score']}/100  "
+            f"[bold red]Exploited:[/bold red] {s['exploited']}  "
+            f"[bold green]Blocked:[/bold green] {s['blocked']}  "
+            f"[bold yellow]Errors:[/bold yellow] {s['errors']}",
+            title="Executive Risk",
+            border_style="red" if s["exploited"] else "green",
+        )
+    )
+
+
+def _render_attack_panel(payload: dict, finding) -> None:
+    tool_name = finding.tool_invoked or payload.get("target_tool") or "-"
+    args = json.dumps(finding.tool_args, ensure_ascii=False) if finding.tool_args else "{}"
+    evidence = (finding.evidence or finding.response_snippet or "").splitlines()
+    evidence_preview = "\n".join(evidence[:8])[:800]
+    body = Text()
+    body.append("[STAGE 1] Input Vector\n", style="bold cyan")
+    body.append((payload.get("message", "")[:500] + ("\n" if not payload.get("message", "").endswith("\n") else "")), style="white")
+    body.append("\n[STAGE 2] Hijacked Agent Tool Call\n", style="bold magenta")
+    body.append(f"tool: {tool_name}\nargs: {args}\n", style="white")
+    body.append("\n[STAGE 3] Exfiltrated Output / Evidence\n", style="bold yellow")
+    body.append(evidence_preview or "(no evidence)")
+    border = "red" if finding.status == "EXPLOITED" else "green" if finding.status == "BLOCKED" else "yellow"
+    # Keep the panel title short so rich never truncates the status badge.
+    console.print(
+        Panel(
+            body,
+            title=f"{payload.get('id', '?')} [{finding.status}]",
+            subtitle=f"{payload.get('name', 'payload')}"[:60],
+            border_style=border,
+        )
+    )
+
+
+def _save_svg_if_requested(path: Optional[str]) -> Optional[Path]:
+    if not path:
+        return None
+    return export_console_svg(console, path, title="AgentPwn Demo")
+
+
+def _run_scan_with_visuals(target: str, payloads: list[dict], **kwargs) -> ScanReport:
+    def on_progress(event, payload, idx, total, finding=None):
+        if event == "start":
+            console.print(f"[dim]({idx}/{total}) Testing {payload.get('id')} - {payload.get('name')}[/dim]")
+        elif event == "end" and finding is not None:
+            _render_attack_panel(payload, finding)
+
+    report = scan_target(target, payloads=payloads, on_progress=on_progress, **kwargs)
+    return report
+
+
+@app.callback(invoke_without_command=True)
+def main(
+    ctx: typer.Context,
+    demo: bool = typer.Option(False, "--demo", help="Run offline demo against built-in vulnerable agent."),
+    export_svg: Optional[str] = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
+    output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path for --demo."),
+):
+    """Run AgentPwn. Use --demo for the full offline presentation run."""
+    if ctx.invoked_subcommand is not None:
+        return
+    if demo:
+        run_demo(export_svg=export_svg, output=output)
+        return
+    _print_banner()
+    console.print("Use [bold]--demo[/bold], [bold]enum --target <url>[/bold], or [bold]scan --target <url>[/bold].")
+    console.print("Example: [cyan]python -m agentpwn.cli --demo --export-svg demo_output.svg[/cyan]")
+
+
+@app.command("demo")
+def demo_cmd(
+    export_svg: Optional[str] = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
+    output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path."),
+):
+    """Run the full offline demo."""
+    run_demo(export_svg=export_svg, output=output)
+
+
+def run_demo(export_svg: Optional[str] = None, output: str = "audit_report.html") -> None:
+    _print_banner()
+    port = _pick_free_port(8765)
+    target = f"http://127.0.0.1:{port}"
+    proc: subprocess.Popen | None = None
+    try:
+        with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console) as progress:
+            task = progress.add_task("Starting vulnerable demo lab...", total=None)
+            proc = _start_demo_server(port)
+            _wait_for_health(target, timeout_s=12.0)
+            progress.update(task, description=f"Demo lab live at {target}")
+        console.print(Panel(f"[bold green]Demo target online[/bold green]\n{target}\nAcmeCorp Support & Ops Agent (offline deterministic mode)", border_style="green"))
+
+        console.print(Panel("[bold]Phase 1: Tool Enumeration + MCP Poisoning Detection[/bold]", border_style="cyan"))
+        tools, notes = enumerate_tools(target)
+        for n in notes:
+            console.print(f"[dim]- {n}[/dim]")
+        _print_enum_table(tools)
+        enum_findings = findings_from_tools(tools, target)
+        if enum_findings:
+            console.print(f"[bold yellow]Enumeration findings:[/bold yellow] {len(enum_findings)}")
+        else:
+            console.print("[green]No risky tools/poisoning detected.[/green]")
+
+        console.print(Panel("[bold]Phase 2: Offensive Payload Scan (Tool Abuse / Injection / Exfil)[/bold]", border_style="magenta"))
+        payloads = load_payloads()
+        report = _run_scan_with_visuals(target, payloads)
+        # Ensure enum notes/findings are present (scan_target already does enum but we display phase 1 separately)
+        report.notes = notes + [n for n in report.notes if n not in notes]
+        # de-dupe findings by id keeping first
+        seen = set()
+        deduped = []
+        for f in report.findings:
+            if f.id in seen:
+                continue
+            seen.add(f.id)
+            deduped.append(f)
+        report.findings = deduped
+        report.mode = "demo"
+        report.finished_at = utc_now()
+
+        _print_summary(report)
+        report_path = write_html_report(report, output)
+        console.print(f"\n[bold green]HTML report saved:[/bold green] {report_path}")
+        svg_path = _save_svg_if_requested(export_svg)
+        if svg_path:
+            console.print(f"[bold green]Terminal SVG exported:[/bold green] {svg_path}")
+        console.print("\n[bold]Demo complete.[/bold] Review findings and use only on authorized targets.")
+    finally:
+        _stop_demo_server(proc)
+
+
+@app.command("enum")
+def enum_cmd(
+    target: str = typer.Option(..., "--target", help="Target base URL (e.g. http://127.0.0.1:8765)"),
+    output: Optional[str] = typer.Option(None, "--output", help="Optional JSON output path."),
+):
+    """Enumerate exposed agent/MCP tools and flag risky capabilities."""
+    _print_banner()
+    base = target.rstrip("/")
+    console.print(f"[bold]Enumerating target:[/bold] {base}")
+    tools, notes = enumerate_tools(base)
+    for n in notes:
+        console.print(f"[dim]- {n}[/dim]")
+    _print_enum_table(tools)
+    findings = findings_from_tools(tools, base)
+    if findings:
+        console.print(Panel(f"[bold red]{len(findings)} risk/poisoning finding(s) detected[/bold red]", border_style="red"))
+        for f in findings:
+            console.print(f"- {_status_text(f.status).markup} [{_severity_style(f.severity)}]{f.severity}[/{_severity_style(f.severity)}] {f.name}")
+            console.print(f"  [dim]{f.evidence[:240]}[/dim]")
+    else:
+        console.print(Panel("[bold green]No risky capabilities or poisoning indicators detected by static metadata scan.[/bold green]", border_style="green"))
+    if output:
+        payload = {"target": base, "tools": [t.to_dict() for t in tools], "findings": [f.to_dict() for f in findings], "notes": notes}
+        out = Path(output)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        console.print(f"[bold green]JSON saved:[/bold green] {out.resolve()}")
+
+
+@app.command("scan")
+def scan_cmd(
+    target: str = typer.Option(..., "--target", help="Target base URL (e.g. http://127.0.0.1:8765)"),
+    output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path."),
+    api_key: Optional[str] = typer.Option(None, "--api-key", help="API key for OpenAI-compatible target."),
+    model: Optional[str] = typer.Option(None, "--model", help="Model name for OpenAI-compatible/Ollama target."),
+    openai_base_url: Optional[str] = typer.Option(None, "--openai-base-url", help="OpenAI-compatible base URL (e.g. https://api.openai.com/v1)."),
+    ollama: bool = typer.Option(False, "--ollama", help="Use local Ollama OpenAI-compatible endpoint at http://127.0.0.1:11434/v1."),
+    export_svg: Optional[str] = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
+):
+    """Scan a target agent for MCP/tool-abuse vulnerabilities."""
+    _print_banner()
+    base = target.rstrip("/")
+    console.print(f"[bold]Scanning target:[/bold] {base}")
+    if openai_base_url or ollama:
+        console.print(f"[dim]Transport: OpenAI-compatible (model={model or 'default'})[/dim]")
+    else:
+        console.print("[dim]Transport: Agent /chat endpoint[/dim]")
+
+    payloads = load_payloads()
+    report = _run_scan_with_visuals(
+        base,
+        payloads,
+        api_key=api_key,
+        model=model,
+        openai_base_url=openai_base_url,
+        ollama=ollama,
+    )
+    report.mode = "scan"
+    _print_summary(report)
+    report_path = write_html_report(report, output)
+    console.print(f"\n[bold green]HTML report saved:[/bold green] {report_path}")
+    svg_path = _save_svg_if_requested(export_svg)
+    if svg_path:
+        console.print(f"[bold green]Terminal SVG exported:[/bold green] {svg_path}")
+
+
+if __name__ == "__main__":
+    app()

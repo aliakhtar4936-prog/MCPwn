@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentpwn"
+version = "1.0.0"
+description = "MCP & AI Agent Offensive Security Auditor"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "AgentPwn Contributors"}]
+dependencies = [
+  "fastapi>=0.111.0",
+  "uvicorn>=0.30.0",
+  "typer>=0.12.3",
+  "rich>=13.7.1",
+  "httpx>=0.27.0",
+  "pyyaml>=6.0.1",
+  "pydantic>=2.7.0",
+]
+
+[project.scripts]
+agentpwn = "agentpwn.cli:app"
+
+[tool.setuptools.packages.find]
+include = ["agentpwn*", "demo_lab*"]
+
+[tool.setuptools.package-data]
+agentpwn = ["core/*.yaml"]
+demo_lab = ["*.txt", "docs/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
