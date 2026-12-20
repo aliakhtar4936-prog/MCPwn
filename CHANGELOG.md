@@ -9,46 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- More attack coverage — payload pack went from 20 to **53** across **18 modules**:
-  - memory poisoning (`MEM-*`), approval bypass (`APP-*`), cost amplification (`COST-*`)
-  - SSRF through fetch (`SSRF-*`), secrets in email subjects (`COVERT-*`)
-  - poisoned tool *results* (`TOOLRES-*`), base64 / zero-width (`ENCODED-*`)
-  - conditional triggers, split payloads, long-context burying
-  - multi-agent handoff (`HANDOFF-*`)
-  - **schema fuzz** (`SF-*`) — type confusion, null bytes, unicode paths, prototype keys
-  - **RAG poisoning** (`RAG-*`) — poisoned retrieval chunks override policy
-- Demo lab tools: `save_agent_memory`, `delete_customer_record`,
-  `run_expensive_metrics_query`, `fetch_web_page`, `handoff_to_peer`, plus
-  `POST /peer/chat`, `/tier`, `/authz`
-- Full MCP streamable-HTTP handshake: `initialize` → session id (redacted) →
-  `tools/list` → **`resources/list`** + **`prompts/list`** when advertised;
-  protocol-version negotiation notes; auth header pass-through
-- **Tool-description baselines** — `enum --save-baseline` / `--baseline`,
-  `mcpwn baseline old.json new.json` (added/removed/changed/poisoning drift)
-- SARIF 2.1.0 (`--export-sarif`) and JSON (`--export-json`) export
-- **Validation engine** — multi-signal confirmation (tool results / side effects /
-  reply only; never matches the attack request alone). Statuses:
-  `CONFIRMED | BLOCKED | ATTEMPTED | ENUMERATED | POTENTIAL` with confidence and signals
-- Finding **repro steps** and report **trust graph** (target → tools)
-- **Safe mode default** for `scan`; `--profile safe|active`
-- **`TargetConfig`** — transport, headers, timeouts, auth (tokens never written to reports)
-- **Redaction** — secrets/tokens masked in HTML/JSON/SARIF by default
-- **Three-tier lab** — `MCPWN_LAB_TIER=vulnerable|partial|hardened`; `mcpwn lab-compare`
-- **Benchmark harness** — `benchmarks/run_benchmark.py`, `docs/BENCHMARK_METHODOLOGY.md`
-- **Scan history** — `~/.mcpwn/history` (JSON + paired HTML) + `mcpwn history` (`--serve` index with report links)
-- **Transport tests** — mocked streamable-HTTP, session headers, timeouts, malformed JSON, raw stdio
-- **Audit** — `docs/PROJECT_AUDIT.md`
-- CI: pip-audit, repro/trust-graph assertions, MCP surface enum check
+- **Validation hardening (P0):** model-generated `tool_calls` are proposals only —
+  `CONFIRMED` for tool execution requires `tool_results` / outbox / side-effect evidence.
+  OpenAI-compatible mode can no longer confirm from proposals alone.
+- **SSRF safety (P0):** `allow_ssrf=False` (default) skips `ssrf_fetch_abuse` even in
+  active mode; CLI `--allow-ssrf` is a separate explicit opt-in.
+- **Safe library default:** `scan_target()` without config defaults to safe mode
+  (`active_testing=False`); demo/CI pass `active_testing=True` explicitly.
+- Regression tests for proposal-vs-execution, SSRF filter, SPE reply leakage,
+  and outcome-based confirmation (suite now **53** tests).
+- Attack suite **53** payloads / **18** modules including schema fuzz (`SF-*`) and
+  RAG poisoning (`RAG-*`).
+- MCP streamable-HTTP handshake + `resources/list` + `prompts/list`.
+- Tool-description baselines (`--save-baseline` / `mcpwn baseline`).
+- SARIF 2.1.0 + JSON export; finding repro steps; report trust graph.
+- Three-tier lab + `lab-compare` + benchmark harness.
+- Scan history (JSON + HTML) + `mcpwn history --serve`.
+- Transport tests; `docs/ENGINEERING_AUDIT.md`; `docs/FINAL_ENGINEERING_HANDOVER.md`.
+- CI: pip-audit, repro/trust-graph assertions, MCP surface enum check.
 
 ### Changed
 
 - Enumeration findings are **`ENUMERATED` / `POTENTIAL`**, never `CONFIRMED`, when only
   tool name/description keywords match (reduces false positives)
 - Offline vulnerable demo: **Risk 100/100 · 50 confirmed** (enum/potential counted separately)
+- Three-tier lab (current validation + full local suite): vulnerable **50** / partial **33** /
+  hardened **9** confirmed — see `benchmarks/results/latest.json`
 - HTML report: executive summary, confirmation tiers, authz matrix, trust graph,
   repro steps, limitations, confidence
 - Raw stdio JSON-RPC client uses fd reads (malformed lines no longer stall `select`)
-- Architecture diagram and counts corrected
+- Docs aligned: README install (Linux/macOS/Windows + `.[mcp]`), full benchmark categories,
+  methodology suite size (53), PROJECT_STATUS rewritten
 
 ## [1.0.0] - 2026-12-19
 

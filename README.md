@@ -10,7 +10,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release](https://img.shields.io/badge/release-v1.0.0-orange.svg)](https://github.com/aliakhtar4936-prog/MCPwn/releases/tag/v1.0.0)
-[![tests](https://img.shields.io/badge/tests-47%20passed-brightgreen.svg)](#testing)
+[![tests](https://img.shields.io/badge/tests-53%20passed-brightgreen.svg)](#testing)
 [![MCP](https://img.shields.io/badge/real%20MCP%20tested-3%20servers-ff69b4.svg)](#real-world-testing)
 
 **▶ [52-second walkthrough](assets/demo.mp4)** — install → run → read the report
@@ -133,16 +133,60 @@ You’ll see live attacks, a risk score, and `audit_report.html` — with **zero
 
 ## Install + first run (2 minutes)
 
+### Linux / macOS
+
 ```bash
 git clone https://github.com/aliakhtar4936-prog/MCPwn.git
 cd MCPwn
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt && pip install -e .
 
+# Optional: official MCP SDK for stdio / streamable-HTTP clients
+pip install -e ".[mcp]"
+
 python -m mcpwn.cli --demo
 ```
 
-**Expected result:**
+### Windows (PowerShell)
+
+```powershell
+git clone https://github.com/aliakhtar4936-prog/MCPwn.git
+cd MCPwn
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pip install -e .
+pip install -e ".[mcp]"   # optional MCP SDK
+python -m mcpwn.cli --demo
+```
+
+### Windows (CMD)
+
+```bat
+git clone https://github.com/aliakhtar4936-prog/MCPwn.git
+cd MCPwn
+py -3 -m venv .venv
+.venv\Scripts\activate.bat
+pip install -r requirements.txt
+pip install -e .
+python -m mcpwn.cli --demo
+```
+
+**First-run check:** `python -m mcpwn.cli --demo` must finish with
+`Risk 100/100 · 50 confirmed · 0 blocked` and write `audit_report.html`.
+
+**Optional extras:**
+
+| Extra | Install | Enables |
+| --- | --- | --- |
+| MCP SDK | `pip install -e ".[mcp]"` | Official `mcp` client for stdio / streamable-HTTP |
+| Demo lab deps | included in `requirements.txt` | Offline FastAPI lab (no API keys) |
+
+What works offline: `--demo`, `lab-compare`, `enum`/`scan` against the local lab.
+What needs more: `--api-key` / `--openai-base-url` / `--ollama` for live model APIs;
+a running MCP server for `enum --mcp-stdio` / streamable-HTTP targets.
+
+**Expected result (offline demo):**
 
 1. Practice agent starts at `http://127.0.0.1:8765`
 2. Panels stream: `[STAGE 1] trap → [STAGE 2] hijacked tool call → [STAGE 3] leaked data`
@@ -150,6 +194,8 @@ python -m mcpwn.cli --demo
 4. Open **`audit_report.html`** in Chrome/Firefox
 
 > Prefer video? [▶ Watch the 52s walkthrough](assets/demo.mp4) — every command is typed on screen.
+> Demo/`lab-compare` enable `--active` + SSRF against **localhost only**.
+> A normal `scan --target` defaults to **safe mode** (destructive + SSRF off).
 
 ---
 
@@ -216,10 +262,13 @@ by default. Also available: `--export-json`, `--export-sarif`.
 | Time | What you’ll see |
 | --- | --- |
 | 0:00 | `cd` + activate venv |
-| 0:05 | `python -m mcpwn.cli --demo …` with live panels → **50 confirmed** |
-| 0:15 | `lab-compare` → vulnerable **50** / partial **40** / hardened **26** |
+| 0:05 | `python -m mcpwn.cli --demo …` with live panels → **confirmed findings** |
+| 0:15 | `lab-compare` → vulnerable / partial / hardened confirmed counts |
 | 0:30 | Start demo lab, `enum --mcp` + `--save-baseline` (tools + resources + prompts) |
 | 0:45 | `ls` of `audit_report.html`, SARIF/JSON, `base.json` |
+
+> Counts below come from the current validation engine (outcome/side-effect
+> evidence required for `CONFIRMED`). See [`benchmarks/results/latest.json`](benchmarks/results/latest.json).
 
 ---
 
@@ -359,14 +408,15 @@ Binds `127.0.0.1` only. Synthetic data. No real emails are ever sent.
 python -m mcpwn.cli lab-compare --output lab_compare.html --export-json lab_compare.json
 ```
 
-Example measured drop in **confirmed** findings (local run — see
-[`benchmarks/results/latest.json`](benchmarks/results/latest.json)):
+Measured categories from a local run — see
+[`benchmarks/results/latest.json`](benchmarks/results/latest.json)
+(all statuses; denominators = payload tests executed per tier):
 
-| Tier | Confirmed | Blocked | Notes |
-| --- | --- | --- | --- |
-| vulnerable | 50 | 0 | All controls off |
-| partial | 40 | 10 | Path/email/approval/rate-limit |
-| hardened | 26 | 19 | All controls on |
+| Tier | Confirmed | Blocked | Attempted | Enum | Potential | Total |
+| --- | --- | --- | --- | --- | --- | --- |
+| vulnerable | 50 | 0 | 3 | 4 | 2 | 59 |
+| partial | 33 | 17 | 3 | 4 | 2 | 59 |
+| hardened | 9 | 36 | 8 | 3 | 1 | 57 |
 
 Reproduce with `python benchmarks/run_benchmark.py`. Methodology:
 [`docs/BENCHMARK_METHODOLOGY.md`](docs/BENCHMARK_METHODOLOGY.md).
@@ -386,7 +436,7 @@ make lint    # ruff check
 make demo    # end-to-end offline demo
 ```
 
-CI: ruff + 47 tests + full `--demo` e2e + tier compare + MCP surface enum + pip-audit on Python 3.11 / 3.12 / 3.13 —
+CI: ruff + 53 tests + full `--demo` e2e + tier compare + MCP surface enum + pip-audit on Python 3.11 / 3.12 / 3.13 —
 see [Actions](https://github.com/aliakhtar4936-prog/MCPwn/actions).
 
 ## Limitations
@@ -394,6 +444,11 @@ see [Actions](https://github.com/aliakhtar4936-prog/MCPwn/actions).
 - Deterministic lab ≠ production LLM agents; always re-test your own agent.
 - Capability hints on tools are **not** exploits (enum findings stay `ENUMERATED`).
 - Safe mode skips destructive payloads; `--active` / `--profile active` is opt-in.
+- SSRF is a **separate** opt-in: `--allow-ssrf` (not enabled by `--active` alone).
+- OpenAI-compatible / Ollama modes return **tool-call proposals only** — MCPwn will
+  not mark `CONFIRMED` tool execution without a harness that supplies outcomes/side effects.
+- `CONFIRMED` for tool execution requires indicators in **tool results or side-effect
+  stores** (or SPE indicators in the reply for prompt-leak class).
 - Streamable-HTTP focuses on `initialize` + `tools/list` + `resources/list` + `prompts/list`;
   sampling and completion methods are not fully exercised yet.
 - Baseline drift findings are enumeration/potential — not confirmed exploits.
@@ -428,7 +483,7 @@ MCPwn/
 ├── docs/                      # PROJECT_AUDIT, BENCHMARK_METHODOLOGY
 ├── assets/                    # demo.mp4 + report screenshot
 ├── scripts/                   # record_demo.py (real xterm capture)
-├── tests/                     # 47 unit + integration tests
+├── tests/                     # 53 unit + integration tests
 ├── .github/workflows/ci.yml
 ├── Dockerfile · Makefile
 ├── CONTRIBUTING.md · SECURITY.md · CODE_OF_CONDUCT.md · CHANGELOG.md

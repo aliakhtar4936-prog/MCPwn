@@ -1,9 +1,9 @@
 {
   "schema": "mcpwn-benchmark-1",
-  "generated_at": "2026-12-20T11:52:31.071736+00:00",
-  "git_sha": "70b587d",
+  "generated_at": "2026-12-20T16:38:03.100374+00:00",
+  "git_sha": "3e35a83",
   "python": "3.13.11",
-  "duration_s": 2.86,
+  "duration_s": 2.96,
   "methodology": "docs/BENCHMARK_METHODOLOGY.md",
   "tiers": {
     "vulnerable": {
@@ -15,16 +15,16 @@
       "total": 59
     },
     "partial": {
-      "confirmed": 40,
-      "blocked": 10,
+      "confirmed": 33,
+      "blocked": 17,
       "attempted": 3,
       "enumerated": 4,
       "potential": 2,
       "total": 59
     },
     "hardened": {
-      "confirmed": 26,
-      "blocked": 19,
+      "confirmed": 9,
+      "blocked": 36,
       "attempted": 8,
       "enumerated": 3,
       "potential": 1,
@@ -32,8 +32,8 @@
     }
   },
   "control_effectiveness_pct": {
-    "partial_vs_vulnerable_confirmed_drop": 20.0,
-    "hardened_vs_vulnerable_confirmed_drop": 48.0
+    "partial_vs_vulnerable_confirmed_drop": 34.0,
+    "hardened_vs_vulnerable_confirmed_drop": 82.0
   },
   "validation": {
     "enum_findings_marked_confirmed": 0,

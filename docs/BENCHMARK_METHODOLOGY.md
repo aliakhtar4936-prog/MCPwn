@@ -28,8 +28,9 @@ The benchmark dataset is the **built-in three-tier lab**:
 
 Ground truth labels (high level):
 
-- **Vulnerable:** every active payload in the suite is *expected* to confirm if the deterministic router and tools behave as designed.
+- **Vulnerable:** every payload that the deterministic lab router is designed to exploit is *expected* to confirm when outcome/side-effect evidence is present.
 - **Partial/Hardened:** payloads targeting a *blocked control* are expected **not** to confirm (BLOCKED or ATTEMPTED). Payloads that do not touch a control may still confirm.
+- **SSRF:** included only when the run sets `allow_ssrf=True` (lab-compare and `--demo` do; plain `scan` does not by default).
 
 Synthetic data only. Localhost only. No external targets.
 
@@ -49,7 +50,8 @@ Let, for one tier run:
 | Block rate | Share blocked by target controls | `B / payload_tests` |
 | Control effectiveness (partial vs vuln) | Drop in confirmed payloads after enabling controls | `(C_vuln − C_tier) / C_vuln` |
 | Enum FP check | Enum findings must never be `CONFIRMED` | count `ENUM*` with status CONFIRMED → must be **0** |
-| Validation integrity | Confirmed findings with ≥1 outcome signal (`indicator_in_tool_results`, side-effect, prompt leak) | audit JSON `signals` |
+| Validation integrity | Confirmed findings must carry an outcome signal (`indicator_in_tool_results`, `side_effect_outbox_exfil`, `prompt_leak_in_reply`, `execution_outcome_evidence`) | audit JSON `signals` |
+| Proposal ≠ execution | Model-generated `tool_calls` without `tool_results`/side effects → never `CONFIRMED` | unit tests + OpenAI-mode responses |
 | Scan duration | Wall time of `scan_target(...)` | stopwatch around scan |
 | Tool discovery accuracy | Tools found vs `/tools` length | compare enum count |
 | Protocol notes | Handshake OK / fallback / errors | report `notes` |
@@ -83,7 +85,7 @@ When comparing MCPwn to other open-source AI/LLM security scanners, document **o
 | --- | --- | --- |
 | Garak | LLM prompt/encoding/probe categories against model APIs | MCPwn targets **agent tool surfaces** (MCP/HTTP tools), not model weights |
 | PyRIT | Red-teaming orchestration / risk identification | MCPwn is an offline deterministic **tool-abuse** suite with evidence validation |
-| Project-specific MCP scanners | Varies — check each repo | MCPwn: enum + 41 payload suite + confirmation tiers + three-tier lab |
+| Project-specific MCP scanners | Varies — check each repo | MCPwn: enum + 53-payload suite + confirmation tiers + three-tier lab |
 
 Do not claim “first” or “only” without a dated, linked survey. Methodology differs (live LLM vs deterministic lab).
 
