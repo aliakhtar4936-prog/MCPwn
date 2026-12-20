@@ -1,20 +1,20 @@
-# Contributing to AgentPwn
+# Contributing to MCPwn
 
-Thanks for your interest in improving AgentPwn. This project exists to make
+Thanks for your interest in improving MCPwn. This project exists to make
 agent/MCP security testing accessible to every pentester — contributions of
 all sizes are welcome.
 
 ## Getting started
 
 ```bash
-git clone https://github.com/aliakhtar4936-prog/AgentPwn.git
-cd AgentPwn
+git clone https://github.com/aliakhtar4936-prog/MCPwn.git
+cd MCPwn
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 pip install -e .
 pytest -q
-python -m agentpwn.cli --demo
+python -m mcpwn.cli --demo
 ```
 
 ## How we work
@@ -29,14 +29,14 @@ python -m agentpwn.cli --demo
    full suite before pushing:
    ```bash
    pytest -q
-   ruff check agentpwn demo_lab tests
-   python -m agentpwn.cli --demo --output /tmp/r.html
+   ruff check mcpwn demo_lab tests
+   python -m mcpwn.cli --demo --output /tmp/r.html
    ```
 5. **Commit messages** should explain *why*, not just *what*.
 
 ## Adding a new payload
 
-Payloads live in `agentpwn/core/payloads.yaml`. Each entry needs:
+Payloads live in `mcpwn/core/payloads.yaml`. Each entry needs:
 
 | Field | Required | Notes |
 |-------|----------|-------|
@@ -62,14 +62,14 @@ end-to-end.
 
 ## Reporting bugs
 
-Use [GitHub Issues](https://github.com/aliakhtar4936-prog/AgentPwn/issues)
+Use [GitHub Issues](https://github.com/aliakhtar4936-prog/MCPwn/issues)
 with the `bug` label. Include:
 - OS / Python version
 - Exact command run
 - Expected vs actual behavior
 - Terminal output or traceback
 
-Security vulnerabilities in AgentPwn itself: see [SECURITY.md](SECURITY.md).
+Security vulnerabilities in MCPwn itself: see [SECURITY.md](SECURITY.md).
 
 ## License
 

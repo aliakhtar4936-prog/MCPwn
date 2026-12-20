@@ -1,4 +1,4 @@
-"""Report generation (HTML + SVG terminal export) for AgentPwn."""
+"""Report generation (HTML + SVG terminal export) for MCPwn."""
 
 from __future__ import annotations
 
@@ -127,7 +127,7 @@ def render_html_report(report: ScanReport) -> str:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AgentPwn Audit Report</title>
+  <title>MCPwn Audit Report</title>
   <style>
     :root {{
       --bg:#0b0f14; --panel:#121923; --panel2:#0f151d; --text:#e6edf3; --muted:#9aa7b4; --line:#263241;
@@ -175,7 +175,7 @@ def render_html_report(report: ScanReport) -> str:
 <body>
   <div class="wrap">
     <div class="hero">
-      <h1>AgentPwn Audit Report</h1>
+      <h1>MCPwn Audit Report</h1>
       <div class="subtitle">MCP & AI Agent Offensive Security Audit - Evidence-Based Tool Abuse Assessment</div>
       <div class="meta">
         <div><strong>Target:</strong> {html.escape(report.target)}</div>
@@ -227,7 +227,7 @@ def render_html_report(report: ScanReport) -> str:
       <h2>Notes</h2>
       <ul>{notes}</ul>
       <div class="footer">
-        Generated locally by AgentPwn. Validate findings manually and test only systems you are authorized to assess.
+        Generated locally by MCPwn. Validate findings manually and test only systems you are authorized to assess.
       </div>
     </div>
   </div>
@@ -242,7 +242,7 @@ def write_html_report(report: ScanReport, output_path: str | Path) -> Path:
     return path.resolve()
 
 
-def export_console_svg(console: Console, output_path: str | Path, title: str = "AgentPwn Demo") -> Path:
+def export_console_svg(console: Console, output_path: str | Path, title: str = "MCPwn Demo") -> Path:
     """Export a Rich console recording to SVG."""
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)

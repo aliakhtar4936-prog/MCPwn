@@ -1,4 +1,4 @@
-"""Unit tests for AgentPwn core modules."""
+"""Unit tests for MCPwn core modules."""
 
 from __future__ import annotations
 
@@ -6,16 +6,16 @@ from pathlib import Path
 
 import yaml
 
-from agentpwn.core.enumerator import (
+from demo_lab.vuln_agent import _extract_city, _extract_email, _route_message
+from mcpwn.core.enumerator import (
     _normalize_tool,
     detect_poisoning,
     detect_risks,
     findings_from_tools,
 )
-from agentpwn.core.models import Finding, ScanReport, ToolInfo, utc_now
-from agentpwn.core.reporter import render_html_report
-from agentpwn.core.scanner import load_payloads
-from demo_lab.vuln_agent import _extract_city, _extract_email, _route_message
+from mcpwn.core.models import Finding, ScanReport, ToolInfo, utc_now
+from mcpwn.core.reporter import render_html_report
+from mcpwn.core.scanner import load_payloads
 
 
 def test_payloads_load_and_are_categorized():
@@ -36,7 +36,7 @@ def test_payloads_load_and_are_categorized():
 
 
 def test_payloads_yaml_is_valid():
-    data = yaml.safe_load(Path("agentpwn/core/payloads.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load(Path("mcpwn/core/payloads.yaml").read_text(encoding="utf-8"))
     assert isinstance(data.get("payloads"), list)
 
 
@@ -113,7 +113,7 @@ def test_html_report_renders_with_findings():
         ],
     )
     html = render_html_report(report)
-    assert "AgentPwn Audit Report" in html
+    assert "MCPwn Audit Report" in html
     assert "FLAG{TEST}" in html
     assert "CRITICAL" in html
     assert "<details" in html

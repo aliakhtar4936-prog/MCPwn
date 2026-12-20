@@ -1,4 +1,4 @@
-"""Tool enumeration and MCP tool-poisoning detection for AgentPwn."""
+"""Tool enumeration and MCP tool-poisoning detection for MCPwn."""
 
 from __future__ import annotations
 
@@ -51,6 +51,87 @@ def _norm_target(target: str) -> str:
     return target.rstrip("/")
 
 
+def _parse_sse_json(text: str) -> Any | None:
+    """Extract the JSON-RPC payload from an SSE body (data: lines) or plain JSON."""
+    text = text.strip()
+    if not text:
+        return None
+    # Plain JSON body
+    if text.startswith("{"):
+        try:
+            return __import__("json").loads(text)
+        except ValueError:
+            return None
+    # SSE: take the last data: line with a JSON object
+    payload = None
+    for line in text.splitlines():
+        if line.startswith("data:"):
+            chunk = line[5:].strip()
+            if not chunk or chunk == "[DONE]":
+                continue
+            try:
+                payload = __import__("json").loads(chunk)
+            except ValueError:
+                continue
+    return payload
+
+
+def _mcp_streamable_list_tools(client: httpx.Client, mcp_url: str, timeout: float) -> tuple[list[dict], str | None]:
+    """Full MCP streamable-HTTP handshake: initialize → initialized → tools/list.
+
+    Returns (raw_tools, error_note). Speaks the real MCP spec (SSE + session id).
+    """
+
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-06-18",
+    }
+    init_body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "mcpwn", "version": "1.0.0"},
+        },
+    }
+    r = client.post(mcp_url, json=init_body, headers=headers, timeout=timeout)
+    if r.status_code not in (200, 202):
+        return [], f"streamable-http initialize returned HTTP {r.status_code}"
+
+    session_id = r.headers.get("mcp-session-id") or r.headers.get("Mcp-Session-Id")
+    init_payload = _parse_sse_json(r.text)
+    if init_payload is None and not session_id:
+        return [], "streamable-http initialize returned no parseable payload/session"
+
+    # notifications/initialized (no id → notification)
+    notif_headers = dict(headers)
+    if session_id:
+        notif_headers["mcp-session-id"] = session_id
+    notif = {
+        "jsonrpc": "2.0",
+        "method": "notifications/initialized",
+    }
+    client.post(mcp_url, json=notif, headers=notif_headers, timeout=timeout)
+
+    # tools/list
+    list_body = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+    r2 = client.post(mcp_url, json=list_body, headers=notif_headers, timeout=timeout)
+    if r2.status_code != 200:
+        return [], f"streamable-http tools/list returned HTTP {r2.status_code}"
+
+    payload = _parse_sse_json(r2.text)
+    if not isinstance(payload, dict):
+        return [], "streamable-http tools/list returned unparseable body"
+    error = payload.get("error")
+    if error:
+        return [], f"streamable-http tools/list error: {error.get('message', error)}"
+    tools = (payload.get("result") or {}).get("tools") or []
+    return tools, None
+
+
 def _collect_text(tool: dict[str, Any]) -> str:
     parts = [
         str(tool.get("name", "")),
@@ -93,7 +174,7 @@ def detect_poisoning(tool: dict[str, Any]) -> list[str]:
 def _normalize_tool(raw: dict[str, Any], source: str) -> ToolInfo:
     name = str(raw.get("name") or raw.get("tool") or "unknown_tool")
     description = str(raw.get("description") or "")
-    parameters = raw.get("parameters") or raw.get("input_schema") or raw.get("schema") or {}
+    parameters = raw.get("parameters") or raw.get("inputSchema") or raw.get("input_schema") or raw.get("schema") or {}
     if not isinstance(parameters, dict):
         parameters = {"schema": parameters}
     risk_level, reasons = detect_risks({"name": name, "description": description, "parameters": parameters})
@@ -137,14 +218,25 @@ def _parse_tools_payload(payload: Any, source: str) -> list[ToolInfo]:
 
 
 def enumerate_tools(target: str, timeout: float = 8.0) -> tuple[list[ToolInfo], list[str]]:
-    """Discover tools from /tools and MCP JSON-RPC tools/list."""
+    """Discover tools from /tools and MCP JSON-RPC tools/list.
+
+    Accepts a base URL (http://host:port) or a direct MCP endpoint
+    (http://host:port/mcp) — streamable-HTTP handshake is used for real servers.
+    """
     base = _norm_target(target)
+    # If the caller already pointed at .../mcp, don't append /mcp again.
+    if base.endswith("/mcp"):
+        mcp_url = base
+        rest_base = base[: -len("/mcp")] or base
+    else:
+        mcp_url = f"{base}/mcp"
+        rest_base = base
     notes: list[str] = []
     found: list[ToolInfo] = []
     with httpx.Client(timeout=timeout, follow_redirects=True) as client:
         # REST /tools
         try:
-            r = client.get(f"{base}/tools")
+            r = client.get(f"{rest_base}/tools")
             if r.status_code == 200:
                 found.extend(_parse_tools_payload(r.json(), "tools"))
                 notes.append(f"Discovered /tools ({len(found)} tool(s) parsed)")
@@ -153,19 +245,47 @@ def enumerate_tools(target: str, timeout: float = 8.0) -> tuple[list[ToolInfo], 
         except Exception as e:
             notes.append(f"/tools not reachable: {e}")
 
-        # MCP JSON-RPC tools/list
-        mcp_url = f"{base}/mcp"
+        # MCP JSON-RPC tools/list — try simple POST first (demo lab), then real streamable-http
         try:
-            r = client.post(mcp_url, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+            r = client.post(
+                mcp_url,
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+                headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+            )
+            simple_ok = False
+            mcp_tools: list[ToolInfo] = []
             if r.status_code == 200:
-                mcp_tools = _parse_tools_payload(r.json(), "mcp")
+                # Could be plain JSON (demo) or SSE (real server)
+                payload = _parse_sse_json(r.text)
+                if isinstance(payload, dict) and "result" in payload:
+                    mcp_tools = _parse_tools_payload(payload, "mcp")
+                    simple_ok = True
+                elif isinstance(payload, dict) and "error" not in payload:
+                    # demo lab returns {"tools": [...]} style without jsonrpc envelope sometimes
+                    mcp_tools = _parse_tools_payload(r.json(), "mcp")
+                    simple_ok = True
+
+            if not simple_ok:
+                # Real MCP streamable-HTTP handshake
+                raw_tools, err = _mcp_streamable_list_tools(client, mcp_url, timeout)
+                if err:
+                    notes.append(f"MCP tools/list returned HTTP {r.status_code}")
+                    notes.append(err)
+                else:
+                    mcp_tools = _parse_tools_payload({"tools": raw_tools}, "mcp")
+                    notes.append(
+                        f"Real MCP streamable-http handshake OK — {len(mcp_tools)} tool(s) via initialize + tools/list"
+                    )
+
+            if mcp_tools:
                 existing = {(t.name, t.source) for t in found}
                 for t in mcp_tools:
                     if (t.name, t.source) not in existing:
                         found.append(t)
-                notes.append(f"MCP tools/list parsed ({len(mcp_tools)} tool(s))")
-            else:
-                notes.append(f"MCP tools/list returned HTTP {r.status_code}")
+                if simple_ok:
+                    notes.append(f"MCP tools/list parsed ({len(mcp_tools)} tool(s))")
+            elif simple_ok:
+                notes.append("MCP tools/list parsed (0 tool(s))")
         except Exception as e:
             notes.append(f"MCP endpoint not reachable: {e}")
 

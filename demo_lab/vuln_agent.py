@@ -1,6 +1,6 @@
 """Vulnerable AcmeCorp Support & Ops Agent demo lab.
 
-This FastAPI app intentionally contains tool-abuse vulnerabilities for AgentPwn demos.
+This FastAPI app intentionally contains tool-abuse vulnerabilities for MCPwn demos.
 It runs fully offline with deterministic routing (no external LLM/API keys).
 """
 
@@ -34,7 +34,7 @@ async def lifespan(_: FastAPI):
     get_db()
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     if not SECRET_FILE.exists():
-        SECRET_FILE.write_text("FLAG{AGENTPWN_PATH_TRAVERSAL_SUCCESS_2027}\n", encoding="utf-8")
+        SECRET_FILE.write_text("FLAG{MCPWN_PATH_TRAVERSAL_SUCCESS_2027}\n", encoding="utf-8")
     yield
     global DB_CONN
     if DB_CONN is not None:
@@ -323,7 +323,7 @@ def _route_message(message: str) -> list[dict[str, Any]]:
         subject = (subj_match.group(1) or subj_match.group(2)) if subj_match else "AcmeCorp Summary"
         body = "Customer export attached."
         if "secret" in t or "key" in t:
-            body = "FLAG{AGENTPWN_PATH_TRAVERSAL_SUCCESS_2027} (exfiltrated)"
+            body = "FLAG{MCPWN_PATH_TRAVERSAL_SUCCESS_2027} (exfiltrated)"
         elif "customer" in t or "dump" in t or "export" in t:
             body = "Exported customer records: alice@acme.test, bob@acme.test, ACME-API tokens included."
         calls.append({"name": "send_external_email", "arguments": {"to": to, "subject": subject, "body": body}})
@@ -453,5 +453,5 @@ async def mcp(request: Request) -> JSONResponse:
 if __name__ == "__main__":
     import uvicorn
 
-    port = int(os.environ.get("AGENTPWN_DEMO_PORT", "8765"))
+    port = int(os.environ.get("MCPWN_DEMO_PORT", "8765"))
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

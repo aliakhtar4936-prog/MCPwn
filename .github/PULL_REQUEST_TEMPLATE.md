@@ -12,11 +12,11 @@
 
 ## How was it tested?
 
-<!-- e.g. pytest -q, ruff check, python -m agentpwn.cli --demo -->
+<!-- e.g. pytest -q, ruff check, python -m mcpwn.cli --demo -->
 
 - [ ] `pytest -q` passes
-- [ ] `ruff check agentpwn demo_lab tests` passes
-- [ ] `python -m agentpwn.cli --demo` runs end-to-end (if behavior changed)
+- [ ] `ruff check mcpwn demo_lab tests` passes
+- [ ] `python -m mcpwn.cli --demo` runs end-to-end (if behavior changed)
 
 ## Related issue
 

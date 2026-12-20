@@ -1,4 +1,4 @@
-"""Data models for AgentPwn."""
+"""Data models for MCPwn."""
 
 from __future__ import annotations
 

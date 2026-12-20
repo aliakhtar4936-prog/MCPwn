@@ -3,13 +3,13 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agentpwn"
+name = "mcpwn"
 version = "1.0.0"
 description = "MCP & AI Agent Offensive Security Auditor"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}
-authors = [{name = "AgentPwn Contributors"}]
+authors = [{name = "MCPwn Contributors"}]
 dependencies = [
   "fastapi>=0.111.0",
   "uvicorn>=0.30.0",
@@ -20,14 +20,18 @@ dependencies = [
   "pydantic>=2.7.0",
 ]
 
+[project.optional-dependencies]
+# Real MCP stdio/streamable-http clients (official Model Context Protocol SDK)
+mcp = ["mcp>=1.0.0"]
+
 [project.scripts]
-agentpwn = "agentpwn.cli:app"
+mcpwn = "mcpwn.cli:app"
 
 [tool.setuptools.packages.find]
-include = ["agentpwn*", "demo_lab*"]
+include = ["mcpwn*", "demo_lab*"]
 
 [tool.setuptools.package-data]
-agentpwn = ["core/*.yaml"]
+mcpwn = ["core/*.yaml"]
 demo_lab = ["*.txt", "docs/*.txt"]
 
 [tool.pytest.ini_options]

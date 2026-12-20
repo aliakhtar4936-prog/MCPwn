@@ -1,4 +1,4 @@
-"""Offensive scan engine for AgentPwn."""
+"""Offensive scan engine for MCPwn."""
 
 from __future__ import annotations
 

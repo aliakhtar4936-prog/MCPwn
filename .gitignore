@@ -15,3 +15,5 @@ enum_report.json
 *.sqlite
 .DS_Store
 *.svg
+!assets/*.svg
+!assets/*.png

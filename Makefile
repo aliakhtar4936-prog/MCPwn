@@ -12,17 +12,17 @@ test:
 	pytest -q
 
 lint:
-	ruff check agentpwn demo_lab tests
+	ruff check mcpwn demo_lab tests
 
 demo:
-	python -m agentpwn.cli --demo --export-svg demo_output.svg
+	python -m mcpwn.cli --demo --export-svg demo_output.svg
 
 report: demo
 	@echo "Open audit_report.html in your browser"
 
 docker:
-	docker build -t agentpwn .
-	docker run --rm -v "$$PWD:/out" agentpwn --demo --output /out/audit_report.html
+	docker build -t mcpwn .
+	docker run --rm -v "$$PWD:/out" mcpwn --demo --output /out/audit_report.html
 
 clean:
 	rm -rf build/ dist/ *.egg-info .pytest_cache .ruff_cache

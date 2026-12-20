@@ -1,1 +1,1 @@
-"""Built-in vulnerable demo lab for AgentPwn."""
+"""Built-in vulnerable demo lab for MCPwn."""

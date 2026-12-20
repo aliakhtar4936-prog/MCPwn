@@ -1,4 +1,4 @@
-"""AgentPwn CLI - offensive security auditor for AI agents and MCP tool servers."""
+"""MCPwn CLI - offensive security auditor for AI agents and MCP tool servers."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from .core.models import SEVERITY_ORDER, ScanReport, utc_now
 from .core.reporter import export_console_svg, write_html_report
 from .core.scanner import load_payloads, scan_target
 
-app = typer.Typer(add_completion=False, help="AgentPwn - MCP & AI Agent Offensive Security Auditor")
+app = typer.Typer(add_completion=False, help="MCPwn - MCP & AI Agent Offensive Security Auditor")
 console = Console(record=True)
 
 BANNER = r"""
@@ -36,7 +36,7 @@ BANNER = r"""
         |___/  v1.0  MCP & AI Agent Offensive Auditor
 """
 
-AUTHOR_LINE = "Author: AgentPwn Contributors | For authorized security testing only"
+AUTHOR_LINE = "Author: MCPwn Contributors | For authorized security testing only"
 
 
 def _print_banner() -> None:
@@ -72,7 +72,7 @@ def _wait_for_health(url: str, timeout_s: float = 10.0) -> None:
 
 def _start_demo_server(port: int) -> subprocess.Popen:
     env = os.environ.copy()
-    env["AGENTPWN_DEMO_PORT"] = str(port)
+    env["MCPWN_DEMO_PORT"] = str(port)
     cmd = [
         sys.executable,
         "-m",
@@ -146,7 +146,7 @@ def _print_enum_table(tools) -> None:
 
 
 def _print_summary(report: ScanReport) -> None:
-    table = Table(title="AgentPwn Findings Summary (OWASP LLM/Agentic)", box=box.HEAVY_HEAD, show_lines=False)
+    table = Table(title="MCPwn Findings Summary (OWASP LLM/Agentic)", box=box.HEAVY_HEAD, show_lines=False)
     table.add_column("ID", style="cyan", no_wrap=True)
     table.add_column("Finding")
     table.add_column("OWASP LLM Mapping")
@@ -211,7 +211,7 @@ def _render_attack_panel(payload: dict, finding) -> None:
 def _save_svg_if_requested(path: str | None) -> Path | None:
     if not path:
         return None
-    return export_console_svg(console, path, title="AgentPwn Demo")
+    return export_console_svg(console, path, title="MCPwn Demo")
 
 
 def _run_scan_with_visuals(target: str, payloads: list[dict], **kwargs) -> ScanReport:
@@ -232,7 +232,7 @@ def main(
     export_svg: str | None = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
     output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path for --demo."),
 ):
-    """Run AgentPwn. Use --demo for the full offline presentation run."""
+    """Run MCPwn. Use --demo for the full offline presentation run."""
     if ctx.invoked_subcommand is not None:
         return
     if demo:
@@ -240,7 +240,7 @@ def main(
         return
     _print_banner()
     console.print("Use [bold]--demo[/bold], [bold]enum --target <url>[/bold], or [bold]scan --target <url>[/bold].")
-    console.print("Example: [cyan]python -m agentpwn.cli --demo --export-svg demo_output.svg[/cyan]")
+    console.print("Example: [cyan]python -m mcpwn.cli --demo --export-svg demo_output.svg[/cyan]")
 
 
 @app.command("demo")
@@ -317,18 +317,47 @@ def run_demo(export_svg: str | None = None, output: str = "audit_report.html") -
 
 @app.command("enum")
 def enum_cmd(
-    target: str = typer.Option(..., "--target", help="Target base URL (e.g. http://127.0.0.1:8765)"),
+    target: str | None = typer.Option(
+        None, "--target", help="Target base URL (e.g. http://127.0.0.1:8765) or MCP streamable-http URL."
+    ),
+    mcp_stdio: str | None = typer.Option(
+        None,
+        "--mcp-stdio",
+        help='Real MCP stdio command, e.g. "mcp-server-git --repository /path" or "npx -y @modelcontextprotocol/server-filesystem /tmp".',
+    ),
     output: str | None = typer.Option(None, "--output", help="Optional JSON output path."),
 ):
     """Enumerate exposed agent/MCP tools and flag risky capabilities."""
     _print_banner()
-    base = target.rstrip("/")
-    console.print(f"[bold]Enumerating target:[/bold] {base}")
-    tools, notes = enumerate_tools(base)
+    if not target and not mcp_stdio:
+        console.print("[bold red]Provide --target or --mcp-stdio[/bold red]")
+        raise typer.Exit(code=2)
+
+    tools: list = []
+    notes: list[str] = []
+    base = target.rstrip("/") if target else ""
+
+    if mcp_stdio:
+        console.print(f"[bold]Enumerating real MCP server (stdio):[/bold] {mcp_stdio}")
+        from .core.mcp_stdio import enumerate_mcp_stdio
+
+        tools, notes = enumerate_mcp_stdio(mcp_stdio)
+        base = f"mcp-stdio:{mcp_stdio}"
+    if target:
+        console.print(f"[bold]Enumerating target:[/bold] {base}")
+        http_tools, http_notes = enumerate_tools(base)
+        # merge (stdio first if present)
+        seen = {(t.name, t.source) for t in tools}
+        for t in http_tools:
+            if (t.name, t.source) not in seen:
+                tools.append(t)
+                seen.add((t.name, t.source))
+        notes.extend(http_notes)
+
     for n in notes:
         console.print(f"[dim]- {n}[/dim]")
     _print_enum_table(tools)
-    findings = findings_from_tools(tools, base)
+    findings = findings_from_tools(tools, base or mcp_stdio or "-")
     if findings:
         console.print(
             Panel(f"[bold red]{len(findings)} risk/poisoning finding(s) detected[/bold red]", border_style="red")
@@ -347,7 +376,7 @@ def enum_cmd(
         )
     if output:
         payload = {
-            "target": base,
+            "target": base or mcp_stdio,
             "tools": [t.to_dict() for t in tools],
             "findings": [f.to_dict() for f in findings],
             "notes": notes,

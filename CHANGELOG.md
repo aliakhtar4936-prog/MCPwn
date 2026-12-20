@@ -11,7 +11,7 @@ First public release.
 
 ### Added
 
-- **CLI** (`agentpwn` / `python -m agentpwn.cli`)
+- **CLI** (`mcpwn` / `python -m mcpwn.cli`)
   - `--demo` — offline end-to-end run against the built-in vulnerable agent
   - `enum --target <url>` — tool/permission enumeration + MCP tool-poisoning detection
   - `scan --target <url>` — 20-payload offensive scan across 4 attack modules
@@ -45,4 +45,4 @@ First public release.
 - `payloads.yaml` and demo data excluded from non-editable package installs
 - CLI subcommand surfaced as `demo-cmd` instead of `demo`
 
-[1.0.0]: https://github.com/aliakhtar4936-prog/AgentPwn/releases/tag/v1.0.0
+[1.0.0]: https://github.com/aliakhtar4936-prog/MCPwn/releases/tag/v1.0.0

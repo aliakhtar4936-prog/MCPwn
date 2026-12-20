@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in AgentPwn isn't working as expected
+description: Something in MCPwn isn't working as expected
 title: "[bug]: "
 labels: ["bug"]
 body:
@@ -7,11 +7,11 @@ body:
     attributes:
       value: |
         Thanks for taking the time to report a bug.
-        **Security vulnerabilities in AgentPwn itself: use [Security Advisories](https://github.com/aliakhtar4936-prog/AgentPwn/security/advisories/new) instead.**
+        **Security vulnerabilities in MCPwn itself: use [Security Advisories](https://github.com/aliakhtar4936-prog/MCPwn/security/advisories/new) instead.**
   - type: input
     id: version
     attributes:
-      label: AgentPwn version / commit
+      label: MCPwn version / commit
       placeholder: "v1.0.0 or commit SHA"
     validations:
       required: true
@@ -28,7 +28,7 @@ body:
       label: Exact command run
       render: bash
       placeholder: |
-        python -m agentpwn.cli --demo
+        python -m mcpwn.cli --demo
     validations:
       required: true
   - type: textarea

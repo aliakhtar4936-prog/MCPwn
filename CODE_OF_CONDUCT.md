@@ -51,7 +51,7 @@ when an individual is officially representing the community in public spaces.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the project maintainers via
-[GitHub Security Advisory](https://github.com/aliakhtar4936-prog/AgentPwn/security/advisories/new)
+[GitHub Security Advisory](https://github.com/aliakhtar4936-prog/MCPwn/security/advisories/new)
 or by contacting the repository owner directly.
 
 All complaints will be reviewed and investigated promptly and fairly.

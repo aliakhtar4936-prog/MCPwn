@@ -8,7 +8,7 @@
 
 ## Reporting a Vulnerability
 
-AgentPwn is a security tool. If you find a vulnerability **in AgentPwn itself**
+MCPwn is a security tool. If you find a vulnerability **in MCPwn itself**
 (something that would harm the person running it, not a finding it reports
 against a target), please report it privately.
 
@@ -37,19 +37,19 @@ against a target), please report it privately.
 ## Scope
 
 **In scope**
-- Remote code execution, path traversal, SSRF, or injection in AgentPwn itself
+- Remote code execution, path traversal, SSRF, or injection in MCPwn itself
 - Secrets leaked through default configurations, logs, or generated reports
 - Unsafe handling of target responses that could compromise the operator
 
 **Out of scope**
-- Vulnerabilities in the target system AgentPwn is pointed at (that is the
+- Vulnerabilities in the target system MCPwn is pointed at (that is the
   point of the tool — report those to the target's owner)
-- Findings produced by AgentPwn's own demo lab (they are intentional)
+- Findings produced by MCPwn's own demo lab (they are intentional)
 - Social engineering, physical attacks, or denial-of-service against GitHub
 
 ## Safe Use
 
-AgentPwn is intended **only** for systems you own or have explicit
+MCPwn is intended **only** for systems you own or have explicit
 authorization to test. Unauthorized use against third-party systems is
 illegal in most jurisdictions. See [LICENSE](LICENSE) and the README
 disclaimer.

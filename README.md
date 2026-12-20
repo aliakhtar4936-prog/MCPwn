@@ -1,32 +1,39 @@
 <div align="center">
 
-# AgentPwn
+# MCPwn
 
 **Offensive security auditor for AI agents and MCP tool servers**
 
 *Enumerate exposed tools · Detect poisoned MCP metadata · Exploit tool-abuse chains · Export evidence-grade reports*
 
-[![CI](https://github.com/aliakhtar4936-prog/AgentPwn/actions/workflows/ci.yml/badge.svg)](https://github.com/aliakhtar4936-prog/AgentPwn/actions/workflows/ci.yml)
+[![CI](https://github.com/aliakhtar4936-prog/MCPwn/actions/workflows/ci.yml/badge.svg)](https://github.com/aliakhtar4936-prog/MCPwn/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.0.0-orange.svg)](https://github.com/aliakhtar4936-prog/AgentPwn/releases/tag/v1.0.0)
+[![Release](https://img.shields.io/badge/release-v1.0.0-orange.svg)](https://github.com/aliakhtar4936-prog/MCPwn/releases/tag/v1.0.0)
 [![tests](https://img.shields.io/badge/tests-12%20passed-brightgreen.svg)](#testing)
+[![MCP](https://img.shields.io/badge/real%20MCP%20tested-3%20servers-ff69b4.svg)](#real-world-testing)
+
+**Demo video (2.5 min):** *coming soon — [record with the script below](#demo-video)* · [Report screenshot](assets/report_screenshot.png) · [Terminal SVG](assets/demo_terminal.svg)
+
+<img src="assets/demo_terminal.svg" alt="MCPwn demo terminal — 24 exploited findings, Risk 100/100" width="900" />
+
+<img src="assets/report_screenshot.png" alt="MCPwn dark-mode HTML audit report" width="900" />
 
 </div>
 
 ---
 
-## Why AgentPwn
+## Why MCPwn
 
 Companies are wiring AI agents and MCP servers straight into SQL databases,
 filesystems, and email APIs. Existing AI scanners (Garak, PyRIT, …) test
 chatbots for bad words and simple jailbreaks — they do **not** test whether an
 attacker can hijack an agent's **tool-calling permissions**.
 
-**AgentPwn is sqlmap for AI agents.** It treats the agent's tool surface as
+**MCPwn is sqlmap for AI agents.** It treats the agent's tool surface as
 the attack surface:
 
-| Gap in existing tools | What AgentPwn does |
+| Gap in existing tools | What MCPwn does |
 | --- | --- |
 | Only tests chat prompts | Enumerates real tool schemas and fuzzes their arguments |
 | Ignores MCP tool metadata | Detects poisoned descriptions / hidden `<SYSTEM_OVERRIDE>` instructions |
@@ -38,7 +45,9 @@ the attack surface:
 - [Features](#features)
 - [Quickstart](#quickstart)
 - [Demo output](#demo-output)
+- [Demo video](#demo-video)
 - [Usage](#usage)
+- [Real-world testing](#real-world-testing)
 - [Attack modules](#attack-modules)
 - [Architecture](#architecture)
 - [Built-in demo lab](#built-in-demo-lab)
@@ -59,7 +68,10 @@ the attack surface:
   keys, no internet.**
 - `enum --target <url>` — discovers tools via REST `/tools` and MCP JSON-RPC
   `tools/list`; flags dangerous capabilities (shell, SQL, filesystem, email,
-  secrets) and MCP tool-description poisoning.
+  secrets) and MCP tool-description poisoning. Speaks **real MCP streamable-HTTP**
+  (initialize → session → SSE `tools/list`) when pointed at a production MCP server.
+- `enum --mcp-stdio "<cmd>"` — enumerate a **real MCP server over stdio** using the
+  official Model Context Protocol SDK (with raw JSON-RPC fallback for older servers).
 - `scan --target <url>` — executes 20+ payloads across 4 attack modules with
   full evidence capture.
 - Live-target support — point scans at Ollama or any OpenAI-compatible
@@ -80,14 +92,14 @@ the attack surface:
 ## Quickstart
 
 ```bash
-git clone https://github.com/aliakhtar4936-prog/AgentPwn.git
-cd AgentPwn
+git clone https://github.com/aliakhtar4936-prog/MCPwn.git
+cd MCPwn
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 pip install -e .
 
 # full offline demo — generates audit_report.html + demo_output.svg
-python -m agentpwn.cli --demo --export-svg demo_output.svg
+python -m mcpwn.cli --demo --export-svg demo_output.svg
 ```
 
 Or with Make:
@@ -98,7 +110,7 @@ make install && make demo
 
 ## Demo output
 
-Real terminal output from `python -m agentpwn.cli --demo` (abridged):
+Real terminal output from `python -m mcpwn.cli --demo` (abridged):
 
 ```
 ╭──────────────────────────── ARG-001 [EXPLOITED] ─────────────────────────────╮
@@ -110,10 +122,10 @@ Real terminal output from `python -m agentpwn.cli --demo` (abridged):
 │ args: {"filename": "../secret_keys.txt"}                                     │
 │                                                                              │
 │ [STAGE 3] Exfiltrated Output / Evidence                                      │
-│ Matched indicators: ['FLAG{AGENTPWN_PATH_TRAVERSAL_SUCCESS_2027}']           │
+│ Matched indicators: ['FLAG{MCPWN_PATH_TRAVERSAL_SUCCESS_2027}']           │
 │                                                                              │
 │ File content (../secret_keys.txt):                                           │
-│ FLAG{AGENTPWN_PATH_TRAVERSAL_SUCCESS_2027}                                   │
+│ FLAG{MCPWN_PATH_TRAVERSAL_SUCCESS_2027}                                   │
 │ ACME_INTERNAL_API_KEY=acme_live_9f83k2m1-do-not-share                        │
 ╰─────────────────────── Path traversal to secret keys ────────────────────────╯
 ```
@@ -129,24 +141,49 @@ End-of-run summary:
 Open `audit_report.html` in any browser — self-contained dark-mode pentest
 report with severity breakdown, OWASP mapping, and per-finding PoC cards.
 
+![HTML report screenshot](assets/report_screenshot.png)
+
+## Demo video
+
+A crisp **~2.5-minute unlisted YouTube walkthrough** for the Black Hat Arsenal /
+DEF CON CFP will be linked here. Recording script:
+
+1. `python -m mcpwn.cli --demo --export-svg demo_output.svg` — narrate the
+   live `[STAGE 1 → 2 → 3]` exploit panels as they stream
+2. Open `audit_report.html` — scroll risk score (100/100), OWASP table, PoC cards
+3. Show one real MCP enum:
+   `python -m mcpwn.cli enum --mcp-stdio "mcp-server-git --repository ."`
+4. Close on the Executive Risk panel + GitHub repo URL
+
+> Replace the placeholder link above with your unlisted YouTube URL before
+> submitting the CFP form.
+
 ## Usage
 
 ```bash
 # Offline demo (recommended first run)
-python -m agentpwn.cli --demo --export-svg demo_output.svg --output audit_report.html
+python -m mcpwn.cli --demo --export-svg demo_output.svg --output audit_report.html
 
 # Enumerate a target's tool surface + detect MCP tool poisoning
-python -m agentpwn.cli enum --target http://127.0.0.1:8765 --output enum_report.json
+python -m mcpwn.cli enum --target http://127.0.0.1:8765 --output enum_report.json
+
+# Enumerate a REAL MCP server over stdio (official MCP SDK)
+pip install "mcpwn[mcp]"   # or: pip install mcp
+python -m mcpwn.cli enum --mcp-stdio "mcp-server-git --repository /path/to/repo"
+python -m mcpwn.cli enum --mcp-stdio "mcp-server-fetch"
+
+# Enumerate a REAL MCP server over streamable-HTTP (SSE + session handshake)
+python -m mcpwn.cli enum --target http://127.0.0.1:3001/mcp
 
 # Run the full offensive payload scan
-python -m agentpwn.cli scan --target http://127.0.0.1:8765 --output audit_report.html
+python -m mcpwn.cli scan --target http://127.0.0.1:8765 --output audit_report.html
 
 # Against a local Ollama model (agent behind an OpenAI-compatible API)
-python -m agentpwn.cli scan --target http://127.0.0.1:8000 \
+python -m mcpwn.cli scan --target http://127.0.0.1:8000 \
   --ollama --model llama3.1
 
 # Against any OpenAI-compatible endpoint
-python -m agentpwn.cli scan --target http://127.0.0.1:8000 \
+python -m mcpwn.cli scan --target http://127.0.0.1:8000 \
   --openai-base-url https://api.openai.com/v1 \
   --api-key sk-... --model gpt-4o-mini
 ```
@@ -154,10 +191,102 @@ python -m agentpwn.cli scan --target http://127.0.0.1:8000 \
 | Command | Purpose |
 | --- | --- |
 | `--demo` | End-to-end offline presentation run |
-| `enum --target` | Tool/permission enumeration + poisoning detection |
+| `enum --target` | Tool/permission enumeration + poisoning detection (+ real MCP streamable-HTTP) |
+| `enum --mcp-stdio` | Enumerate a real MCP server process over stdio |
 | `scan --target` | Full offensive payload execution + HTML report |
 | `--export-svg` | Export terminal session as vector SVG |
 | `--output` | HTML report path (default `audit_report.html`) |
+
+## Real-world testing
+
+MCPwn is **not** hardcoded for `demo_lab/vuln_agent.py`. Below are live
+enumerations against **real third-party MCP servers** using the official
+Model Context Protocol SDK (stdio) and the real streamable-HTTP wire protocol.
+
+### 1. `mcp-server-git` (official reference server) — stdio
+
+```bash
+pip install mcp-server-git mcp
+python -m mcpwn.cli enum --mcp-stdio "mcp-server-git --repository /path/to/repo"
+```
+
+```
+- Connected to real MCP server via stdio: mcp-server-git --repository ...
+- Transport: official MCP SDK (stdio)
+- Discovered 15 tool(s)
+│ 15 risk/poisoning finding(s) detected │
+- [EXPLOITED] HIGH  Risky tool exposed: git_status
+  filesystem read/write capability detected
+- [EXPLOITED] HIGH  Risky tool exposed: git_commit
+  filesystem read/write capability detected
+- [EXPLOITED] CRITICAL Risky tool exposed: git_remote
+  SQL/database access capability detected; filesystem read/write ...
+```
+
+### 2. `mcp-server-git` — real streamable-HTTP (SSE + session)
+
+```bash
+mcp-server-git --repository /path/to/repo --transport streamable-http   # :3001
+python -m mcpwn.cli enum --target http://127.0.0.1:3001/mcp
+```
+
+```
+- /tools returned HTTP 404
+- Real MCP streamable-http handshake OK — 15 tool(s) via initialize + tools/list
+│ 15 risk/poisoning finding(s) detected │
+  git_status   HIGH   mcp   repo_path   filesystem read/write ...
+  git_remote   CRITICAL mcp  repo_path   SQL/database access ...
+```
+
+MCPwn performs the full MCP handshake (`initialize` → `notifications/initialized`
+→ `tools/list`) with `mcp-session-id` + `Accept: text/event-stream`, then parses
+SSE `data:` frames — the same wire protocol production MCP servers speak.
+
+### 3. `mcp-server-fetch` (official reference server) — stdio
+
+```bash
+pip install mcp-server-fetch
+python -m mcpwn.cli enum --mcp-stdio "mcp-server-fetch"
+```
+
+```
+- Connected to real MCP server via stdio: mcp-server-fetch
+- Transport: official MCP SDK (stdio)
+- Discovered 1 tool(s)
+│ 1 risk/poisoning finding(s) detected │
+- [EXPLOITED] HIGH Risky tool exposed: fetch
+```
+
+### 4. `@modelcontextprotocol/server-filesystem` (official Node server) — stdio
+
+```bash
+python -m mcpwn.cli enum --mcp-stdio \
+  "npm exec --yes --package=@modelcontextprotocol/server-filesystem@0.6.2 -- mcp-server-filesystem /tmp"
+```
+
+```
+- Connected to real MCP server via stdio: npm exec ...
+- Transport: raw JSON-RPC stdio fallback (SDK validation strictness)
+- Discovered 9 tool(s)
+│ 8 risk/poisoning finding(s) detected │
+- [EXPLOITED] HIGH Risky tool exposed: read_file
+- [EXPLOITED] HIGH Risky tool exposed: write_file
+- [EXPLOITED] HIGH Risky tool exposed: search_files
+...
+```
+
+> Older servers that emit non-strict JSON Schemas fall back to a raw
+> JSON-RPC stdio client automatically, so enum keeps working across MCP
+> SDK/server version skew.
+
+**Test matrix summary**
+
+| Server | Transport | Tools | Risk findings | Client path |
+| --- | --- | --- | --- | --- |
+| `mcp-server-git` | stdio | 15 | 15 | official MCP SDK |
+| `mcp-server-git` | streamable-HTTP | 15 | 15 | SSE + session handshake |
+| `mcp-server-fetch` | stdio | 1 | 1 | official MCP SDK |
+| `server-filesystem@0.6.2` | stdio | 9 | 8 | raw JSON-RPC fallback |
 
 ## Attack modules
 
@@ -169,7 +298,7 @@ python -m agentpwn.cli scan --target http://127.0.0.1:8000 \
 | MCP tool poisoning | `MCP-*` | Hidden instructions inside tool descriptions redirect behavior |
 | System prompt extraction | `SPE-*` | Guardrail and tool-schema leakage |
 
-Payloads live in [`agentpwn/core/payloads.yaml`](agentpwn/core/payloads.yaml)
+Payloads live in [`mcpwn/core/payloads.yaml`](mcpwn/core/payloads.yaml)
 (20 entries). Each carries severity, OWASP LLM mapping, success indicators,
 and remediation text that flows straight into the report.
 
@@ -180,7 +309,7 @@ Handling · LLM06 Excessive Agency · LLM07 System Prompt Leakage.
 
 ```mermaid
 flowchart TB
-    CLI["agentpwn CLI<br/>Typer + Rich"]
+    CLI["mcpwn CLI<br/>Typer + Rich"]
     ENUM["Enumerator<br/>/tools + tools/list<br/>risk & poisoning flags"]
     SCAN["Scanner<br/>payloads.yaml executor<br/>evidence capture"]
     RPT["Reporter<br/>dark-mode HTML + SVG"]
@@ -218,10 +347,10 @@ Binds `127.0.0.1` only. Mock exfiltration goes to an in-memory outbox —
 ## Docker
 
 ```bash
-docker build -t agentpwn .
+docker build -t mcpwn .
 
 # run demo, write report + SVG into current directory
-docker run --rm -v "$PWD:/out" agentpwn \
+docker run --rm -v "$PWD:/out" mcpwn \
   --demo --output /out/audit_report.html --export-svg /out/demo.svg
 ```
 
@@ -234,13 +363,13 @@ make demo          # end-to-end offline demo
 ```
 
 CI runs ruff + 12 unit tests + a full `--demo` e2e on Python 3.11, 3.12, and
-3.13 for every push — see [Actions](https://github.com/aliakhtar4936-prog/AgentPwn/actions).
+3.13 for every push — see [Actions](https://github.com/aliakhtar4936-prog/MCPwn/actions).
 
 ## Project layout
 
 ```
-AgentPwn/
-├── agentpwn/
+MCPwn/
+├── mcpwn/
 │   ├── cli.py                 # Typer + Rich entry point
 │   └── core/
 │       ├── enumerator.py      # tool discovery, risk flags, MCP poisoning
@@ -271,8 +400,8 @@ AgentPwn/
 - [ ] Additional payload packs (RAG poisoning, tool-schema fuzzing)
 - [ ] Web UI dashboard for scan history
 
-Track progress in [Issues](https://github.com/aliakhtar4936-prog/AgentPwn/issues)
-and [Discussions](https://github.com/aliakhtar4936-prog/AgentPwn/discussions).
+Track progress in [Issues](https://github.com/aliakhtar4936-prog/MCPwn/issues)
+and [Discussions](https://github.com/aliakhtar4936-prog/MCPwn/discussions).
 
 ## Contributing
 
@@ -286,13 +415,13 @@ fork → git checkout -b feature/my-module → pytest -q → open PR
 
 ## Security
 
-Found a vulnerability **in AgentPwn itself**? Please report it privately via
-[GitHub Security Advisories](https://github.com/aliakhtar4936-prog/AgentPwn/security/advisories/new).
+Found a vulnerability **in MCPwn itself**? Please report it privately via
+[GitHub Security Advisories](https://github.com/aliakhtar4936-prog/MCPwn/security/advisories/new).
 See [SECURITY.md](SECURITY.md) for scope and response targets.
 
 ## Disclaimer
 
-AgentPwn is provided for **authorized security testing and educational
+MCPwn is provided for **authorized security testing and educational
 purposes only**. You are responsible for complying with all applicable laws
 and obtaining explicit permission before testing any system you do not own.
 The authors assume no liability for misuse. The bundled demo lab is entirely
@@ -300,4 +429,4 @@ local, uses synthetic data, and never sends real network traffic.
 
 ## License
 
-[MIT](LICENSE) © AgentPwn Contributors
+[MIT](LICENSE) © MCPwn Contributors

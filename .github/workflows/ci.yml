@@ -24,13 +24,13 @@ jobs:
           pip install -e .
           pip install ruff
       - name: Lint (ruff)
-        run: ruff check agentpwn demo_lab tests
+        run: ruff check mcpwn demo_lab tests
       - name: Unit tests
         run: pytest -q
       - name: End-to-end demo
-        run: python -m agentpwn.cli --demo --output /tmp/audit_report.html --export-svg /tmp/demo.svg
+        run: python -m mcpwn.cli --demo --output /tmp/audit_report.html --export-svg /tmp/demo.svg
       - name: Verify artifacts
         run: |
           test -s /tmp/audit_report.html
           test -s /tmp/demo.svg
-          grep -q "FLAG{AGENTPWN_PATH_TRAVERSAL_SUCCESS_2027}" /tmp/audit_report.html
+          grep -q "FLAG{MCPWN_PATH_TRAVERSAL_SUCCESS_2027}" /tmp/audit_report.html

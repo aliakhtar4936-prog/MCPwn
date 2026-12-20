@@ -1,4 +1,4 @@
-"""Module entrypoint for `python -m agentpwn`."""
+"""Module entrypoint for `python -m mcpwn`."""
 
 from .cli import app
 
