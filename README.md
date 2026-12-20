@@ -13,7 +13,7 @@
 [![tests](https://img.shields.io/badge/tests-12%20passed-brightgreen.svg)](#testing)
 [![MCP](https://img.shields.io/badge/real%20MCP%20tested-3%20servers-ff69b4.svg)](#real-world-testing)
 
-**▶ [Watch the 30s demo](assets/demo.mp4)** · screenshot below
+**▶ [Watch the 77s walkthrough](assets/demo.mp4)** — install → run → read the report (plain English) · screenshot below
 
 <img src="assets/report_screenshot.png" alt="MCPwn dark-mode HTML audit report" width="900" />
 
@@ -89,16 +89,33 @@ the attack surface:
 
 ## Quickstart
 
+**New here?** [Watch the 77-second walkthrough](assets/demo.mp4) first — it
+shows every command being typed and explains what you're looking at.
+
+Then run it yourself (any Mac / Linux / WSL terminal):
+
 ```bash
+# 1) Download
 git clone https://github.com/aliakhtar4936-prog/MCPwn.git
 cd MCPwn
-python3 -m venv .venv && source .venv/bin/activate
+
+# 2) Create an isolated Python environment (recommended)
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+
+# 3) Install dependencies
 pip install -r requirements.txt
 pip install -e .
 
-# full offline demo — generates audit_report.html + demo_output.svg
-python -m mcpwn.cli --demo --export-svg demo_output.svg
+# 4) Run the offline demo (no API keys, no internet needed)
+python -m mcpwn.cli --demo
 ```
+
+What you should see:
+1. A practice AI agent starts on `http://127.0.0.1:8765`
+2. Live attack panels stream: `[STAGE 1 → 2 → 3]`
+3. Final score: **Risk 100/100 · 24 exploited**
+4. Open `audit_report.html` in your browser for the full report
 
 Or with Make:
 
@@ -141,16 +158,21 @@ report with severity breakdown, OWASP mapping, and per-finding PoC cards.
 
 ## Demo video
 
-**[▶ Watch the demo](assets/demo.mp4)** (~30s) — title card → live
-`[STAGE 1 → 2 → 3]` exploit panels → `Risk 100/100 · 24 exploited` →
-HTML report walkthrough.
+**[▶ Watch the walkthrough](assets/demo.mp4)** (~77s) — paced for beginners:
 
-For the Black Hat Arsenal / DEF CON CFP (2.5 min unlisted YouTube), record:
+| Time | What you'll see |
+| --- | --- |
+| 0:00 | What MCPwn is, in plain English |
+| 0:03 | Where to download it (GitHub) |
+| 0:10 | Install commands **typed out** step by step |
+| 0:24 | `python -m mcpwn.cli --demo` typed + live output |
+| 0:42 | STAGE 1→2→3 explained without jargon |
+| 0:54 | Reading the HTML report |
+| 1:05 | How to scan a target you own |
+| 1:12 | Recap: clone → install → run |
 
-1. `python -m mcpwn.cli --demo` — narrate the live exploit panels
-2. Open `audit_report.html` — risk score, OWASP table, PoC cards
-3. Real MCP enum: `python -m mcpwn.cli enum --mcp-stdio "mcp-server-git --repository ."`
-4. Close on Executive Risk + repo URL
+For the Black Hat Arsenal / DEF CON CFP (2.5 min unlisted YouTube), extend
+the same narrative with a real-LLM scan and one real MCP server enum.
 
 ## Usage
 
