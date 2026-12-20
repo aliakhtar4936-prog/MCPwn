@@ -13,9 +13,7 @@
 [![tests](https://img.shields.io/badge/tests-12%20passed-brightgreen.svg)](#testing)
 [![MCP](https://img.shields.io/badge/real%20MCP%20tested-3%20servers-ff69b4.svg)](#real-world-testing)
 
-**Demo video (2.5 min):** *coming soon — [record with the script below](#demo-video)* · [Report screenshot](assets/report_screenshot.png) · [Terminal SVG](assets/demo_terminal.svg)
-
-<img src="assets/demo_terminal.svg" alt="MCPwn demo terminal — 24 exploited findings, Risk 100/100" width="900" />
+**▶ [Watch the 30s demo](assets/demo.mp4)** · screenshot below
 
 <img src="assets/report_screenshot.png" alt="MCPwn dark-mode HTML audit report" width="900" />
 
@@ -141,28 +139,24 @@ End-of-run summary:
 Open `audit_report.html` in any browser — self-contained dark-mode pentest
 report with severity breakdown, OWASP mapping, and per-finding PoC cards.
 
-![HTML report screenshot](assets/report_screenshot.png)
-
 ## Demo video
 
-A crisp **~2.5-minute unlisted YouTube walkthrough** for the Black Hat Arsenal /
-DEF CON CFP will be linked here. Recording script:
+**[▶ Watch the demo](assets/demo.mp4)** (~30s) — title card → live
+`[STAGE 1 → 2 → 3]` exploit panels → `Risk 100/100 · 24 exploited` →
+HTML report walkthrough.
 
-1. `python -m mcpwn.cli --demo --export-svg demo_output.svg` — narrate the
-   live `[STAGE 1 → 2 → 3]` exploit panels as they stream
-2. Open `audit_report.html` — scroll risk score (100/100), OWASP table, PoC cards
-3. Show one real MCP enum:
-   `python -m mcpwn.cli enum --mcp-stdio "mcp-server-git --repository ."`
-4. Close on the Executive Risk panel + GitHub repo URL
+For the Black Hat Arsenal / DEF CON CFP (2.5 min unlisted YouTube), record:
 
-> Replace the placeholder link above with your unlisted YouTube URL before
-> submitting the CFP form.
+1. `python -m mcpwn.cli --demo` — narrate the live exploit panels
+2. Open `audit_report.html` — risk score, OWASP table, PoC cards
+3. Real MCP enum: `python -m mcpwn.cli enum --mcp-stdio "mcp-server-git --repository ."`
+4. Close on Executive Risk + repo URL
 
 ## Usage
 
 ```bash
 # Offline demo (recommended first run)
-python -m mcpwn.cli --demo --export-svg demo_output.svg --output audit_report.html
+python -m mcpwn.cli --demo --output audit_report.html
 
 # Enumerate a target's tool surface + detect MCP tool poisoning
 python -m mcpwn.cli enum --target http://127.0.0.1:8765 --output enum_report.json
