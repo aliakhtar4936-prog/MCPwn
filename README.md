@@ -290,7 +290,7 @@ flowchart TB
     SCAN["Scanner<br/>payloads.yaml executor<br/>evidence capture"]
     RPT["Reporter<br/>dark-mode HTML + SVG"]
     TGT["Your target<br/>HTTP agent / MCP server<br/>or OpenAI-compatible API"]
-    LAB["Demo Lab (offline)<br/>FastAPI + SQLite<br/>4 vulnerable tools"]
+    LAB["Demo Lab (offline)<br/>FastAPI + SQLite<br/>9 vulnerable tools"]
 
     CLI --> ENUM
     CLI --> SCAN
