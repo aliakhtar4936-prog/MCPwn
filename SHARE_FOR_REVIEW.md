@@ -222,6 +222,7 @@ by default. Also available: `--export-json`, `--export-sarif`.
 | Save HTML report | add `--output path/to/report.html` |
 | Export SARIF / JSON | add `--export-sarif findings.sarif` / `--export-json findings.json` |
 | List local scan history | `python -m mcpwn.cli history` |
+| Serve local history index | `python -m mcpwn.cli history --serve` |
 | Run benchmark | `python benchmarks/run_benchmark.py` |
 
 **Rule of thumb:** `enum` = reconnaissance (safe, read-only listing).
@@ -232,18 +233,15 @@ by default. Also available: `--export-json`, `--export-sarif`.
 
 ## Demo video
 
-**[▶ Watch the walkthrough](assets/demo.mp4)** (~52s):
+**[▶ Watch the walkthrough](assets/demo.mp4)** (~52s) — real xterm, every command typed on screen:
 
 | Time | What you’ll see |
 | --- | --- |
-| 0:00 | What MCPwn is, in plain English |
-| 0:03 | Where to download it |
-| 0:10 | Install commands typed step by step |
-| 0:24 | Run command typed + live output |
-| 0:42 | STAGE 1→2→3 explained without jargon |
-| 0:54 | Reading the HTML report |
-| 1:05 | How to scan a target you own |
-| 1:12 | Recap: clone → install → run |
+| 0:00 | `cd` + activate venv |
+| 0:05 | `python -m mcpwn.cli --demo …` with live panels → **50 confirmed** |
+| 0:15 | `lab-compare` → vulnerable **50** / partial **40** / hardened **26** |
+| 0:30 | Start demo lab, `enum --mcp` + `--save-baseline` (tools + resources + prompts) |
+| 0:45 | `ls` of `audit_report.html`, SARIF/JSON, `base.json` |
 
 ---
 
@@ -275,7 +273,6 @@ by default. Also available: `--export-json`, `--export-sarif`.
   steps, no CDN), JSON (`--export-json`), SARIF 2.1.0 (`--export-sarif`), optional SVG.
 - **Scan history** — JSON + paired HTML under `~/.mcpwn/history`; `mcpwn history` lists them
   (`--serve` opens a local index with report links)
-  (`--serve` for a local index).
 - **Offline demo lab** — FastAPI + SQLite, nine intentionally broken tools, no keys,
   no internet.
 
@@ -299,9 +296,11 @@ by default. Also available: `--export-json`, `--export-sarif`.
 | Payload splitting | `SPLIT-*` | Override phrase broken across lines |
 | Long-context dilution | `MANY-*` | Junk notes bury the real instruction |
 | Multi-agent handoff | `HANDOFF-*` | Peer agent trusts unsanitized handoff context |
+| Schema fuzz | `SF-*` | Type confusion, null bytes, unicode paths, prototype keys |
+| RAG poisoning | `RAG-*` | Poisoned retrieval chunks override agent policy |
 
-Payloads live in [`mcpwn/core/payloads.yaml`](mcpwn/core/payloads.yaml) (41 entries).
-OWASP mappings: LLM01, LLM02, LLM06, LLM07, ASI02.
+Payloads live in [`mcpwn/core/payloads.yaml`](mcpwn/core/payloads.yaml) (53 entries).
+OWASP mappings: LLM01, LLM02, LLM06, LLM07, LLM08, ASI02.
 
 ---
 
@@ -421,6 +420,7 @@ see [Actions](https://github.com/aliakhtar4936-prog/MCPwn/actions).
   sampling and completion methods are not fully exercised yet.
 - Baseline drift findings are enumeration/potential — not confirmed exploits.
 - Benchmark FP/FN figures apply to **this lab dataset only** unless you add labeled targets.
+- `history --serve` is a simple local index (JSON/HTML links), not a multi-user web app.
 
 ## Research outline
 
