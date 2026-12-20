@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in AgentPwn isn't working as expected
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+        **Security vulnerabilities in AgentPwn itself: use [Security Advisories](https://github.com/aliakhtar4936-prog/AgentPwn/security/advisories/new) instead.**
+  - type: input
+    id: version
+    attributes:
+      label: AgentPwn version / commit
+      placeholder: "v1.0.0 or commit SHA"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS and Python version
+      placeholder: "Kali 2025.4, Python 3.12.3"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command run
+      render: bash
+      placeholder: |
+        python -m agentpwn.cli --demo
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior (include traceback / terminal output)
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      placeholder: "Screenshots, target agent type, payload that triggered it, etc."

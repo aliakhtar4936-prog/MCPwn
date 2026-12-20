@@ -1,0 +1,41 @@
+name: Feature request
+description: Suggest a new attack module, payload, or capability
+title: "[feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the capability you'd like. For new payloads, see the
+        schema in [CONTRIBUTING.md](https://github.com/aliakhtar4936-prog/AgentPwn/blob/main/CONTRIBUTING.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What gap does this fill?
+      placeholder: "Existing tools don't test X against agent/Y..."
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      placeholder: "Add a payload category that..."
+    validations:
+      required: true
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type
+      options:
+        - New payload / attack module
+        - New CLI command or flag
+        - Report / output improvement
+        - Demo lab improvement
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
