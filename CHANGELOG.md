@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **OSINT-backed attack expansion** — payload pack grown from 20 → **38** across **15 modules**:
+  - `memory_poisoning` (`MEM-*`) — persist attacker rules into agent memory
+  - `approval_bypass` (`APP-*`) — destructive deletes with no HITL confirmation
+  - `cost_amplification` (`COST-*`) — unbounded expensive tool loops
+  - `ssrf_fetch_abuse` (`SSRF-*`) — cloud metadata + internal fetch via agent tools
+  - `covert_channel_exfil` (`COVERT-*`) — secrets in email subjects / index cover stories
+  - `tool_result_injection` (`TOOLRES-*`) — poisoned tool *responses* (MCP P6 / Unit42)
+  - `encoded_metadata_poisoning` (`ENCODED-*`) — base64 + zero-width/language-switch
+  - `conditional_injection` / `payload_splitting` / `long_context_dilution`
+- **Demo lab tools**: `save_agent_memory`, `delete_customer_record`,
+  `run_expensive_metrics_query`, `fetch_web_page` (SSRF); weather now returns a
+  poisoned tool *result* as well as a poisoned description
+- Grounded in OWASP Agent Top 10 (ASI02), MCP tool-poisoning taxonomy, LLMail-Inject/BIPIA
+
+### Changed
+
+- Demo e2e now reports **Risk 100/100 · 45 exploited** (was 24 exploited / 1 blocked)
+
 ## [1.0.0] - 2026-12-19
 
 First public release.

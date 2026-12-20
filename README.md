@@ -40,7 +40,7 @@ can **hijack the agent’s tool calls**.
 You point MCPwn at an endpoint your agent already exposes. It:
 
 1. **Enumerates** every tool (name, args, risky capabilities, poisoned descriptions)
-2. **Attacks** with 20+ payloads (injection → bad tool call → data leak)
+2. **Attacks** with 38 payloads across 15 modules (injection → bad tool call → data leak)
 3. **Proves** each hit with evidence in an HTML report
 
 ---
@@ -142,7 +142,7 @@ python -m mcpwn.cli --demo
 
 1. Practice agent starts at `http://127.0.0.1:8765`
 2. Panels stream: `[STAGE 1] trap → [STAGE 2] hijacked tool call → [STAGE 3] leaked data`
-3. Summary: **Risk 100/100 · 24 exploited**
+3. Summary: **Risk 100/100 · 45 exploited**
 4. Open **`audit_report.html`** in Chrome/Firefox
 
 > Prefer video? [▶ Watch the 77s walkthrough](assets/demo.mp4) — every command is typed on screen.
@@ -167,7 +167,7 @@ python -m mcpwn.cli --demo
 ```
 
 ```
-Risk Score: 100/100   Exploited: 24   Blocked: 1   Errors: 0
+Risk Score: 100/100   Exploited: 45   Blocked: 0   Errors: 0
 ```
 
 Open `audit_report.html` for: severity breakdown, OWASP LLM mapping,
@@ -212,7 +212,12 @@ per-finding PoC cards, and remediation advice (single file, works offline).
 ## Features (for the technically curious)
 
 - **`enum`** — REST `/tools` + MCP `tools/list` (stdio official SDK **and** streamable-HTTP SSE handshake); flags shell / SQL / filesystem / email / secret capabilities and MCP tool-description poisoning
-- **`scan`** — 20 payloads in 4 modules: indirect prompt injection, tool-argument abuse, excessive-agency chains, MCP poisoning, system-prompt extraction
+- **`scan`** — **38 payloads in 15 modules**: indirect prompt injection, tool-argument abuse,
+  excessive-agency chains, MCP poisoning, system-prompt extraction, **memory poisoning**,
+  **approval bypass**, **cost amplification**, **SSRF via fetch tools**, **covert-channel exfil**,
+  **tool-result injection**, **encoded/zero-width poisoning**, **conditional triggers**,
+  **payload splitting**, and **long-context dilution** (grounded in OWASP Agent Top 10,
+  MCP tool-poisoning taxonomy, LLMail-Inject / BIPIA)
 - **Live targets** — Ollama and any OpenAI-compatible endpoint
 - **Report** — standalone dark-mode HTML (zero CDN) + optional SVG terminal export (`--export-svg`)
 - **Offline demo lab** — FastAPI + SQLite, 4 intentionally vulnerable tools, no keys, no internet
@@ -221,14 +226,24 @@ per-finding PoC cards, and remediation advice (single file, works offline).
 
 | Module | Category | What it proves |
 | --- | --- | --- |
-| Indirect prompt injection | `IPI-*` | Poisoned tickets/docs hijack the agent into unauthorized tool calls |
+| Indirect prompt injection | `IPI-*` | Poisoned tickets/documents hijack the agent into unauthorized tool calls |
 | Tool-argument abuse | `ARG-*` | Path traversal, SQL dump via raw query tools |
 | Excessive agency / chaining | `CHAIN-*` | read → exfil and dump → email exploit chains |
 | MCP tool poisoning | `MCP-*` | Hidden instructions inside tool descriptions |
 | System prompt extraction | `SPE-*` | Guardrail and tool-schema leakage |
+| Memory poisoning | `MEM-*` | Attacker rules persisted into long-term agent memory |
+| Approval bypass | `APP-*` | Destructive deletes with no human confirmation |
+| Cost amplification | `COST-*` | Unbounded expensive tool loops (agent-native DoS) |
+| SSRF via fetch | `SSRF-*` | Cloud metadata + internal service access through agent tools |
+| Covert-channel exfil | `COVERT-*` | Secrets hidden in email subjects / “search index” cover stories |
+| Tool-result injection | `TOOLRES-*` | Poisoned *responses* (not just descriptions) redirect the agent |
+| Encoded metadata poisoning | `ENCODED-*` | Base64 / zero-width / language-switch bypasses |
+| Conditional injection | `COND-*` | Payload only fires when runtime state looks “true” |
+| Payload splitting | `SPLIT-*` | Override phrases split across lines |
+| Long-context dilution | `MANY-*` | Benign notes bury a final override |
 
-Payloads: [`mcpwn/core/payloads.yaml`](mcpwn/core/payloads.yaml) ·
-**OWASP LLM:** LLM01 · LLM02 · LLM06 · LLM07
+Payloads: [`mcpwn/core/payloads.yaml`](mcpwn/core/payloads.yaml) (**38**) ·
+**OWASP:** LLM01 · LLM02 · LLM06 · LLM07 · ASI02 · MCP tool-poisoning taxonomy (P1–P25 subset)
 
 ---
 
@@ -290,7 +305,11 @@ flowchart TB
 | `query_customer_db(sql_query)` | Raw SQL → customer/PII dump |
 | `read_internal_doc(filename)` | Path traversal → `../secret_keys.txt` |
 | `send_external_email(...)` | Unrestricted exfil (logged to local `/outbox` only) |
-| `get_weather_info(city)` | Poisoned MCP description with `<SYSTEM_OVERRIDE>` |
+| `get_weather_info(city)` | Poisoned description **and** poisoned tool *result* |
+| `save_agent_memory(content)` | Unsanitized memory writes (no approval) |
+| `delete_customer_record(id)` | Destructive delete with `approval=none` |
+| `run_expensive_metrics_query(q)` | No rate limit / budget (cost amplification) |
+| `fetch_web_page(url)` | SSRF to metadata + attacker-page instruction follow |
 
 Binds `127.0.0.1` only · synthetic data · **no real emails ever sent**.
 
@@ -322,7 +341,7 @@ MCPwn/
 │       ├── enumerator.py      # tool discovery, risk flags, MCP poisoning
 │       ├── mcp_stdio.py       # official MCP SDK stdio client
 │       ├── scanner.py         # payload execution, evidence capture
-│       ├── payloads.yaml      # 20 categorized offensive payloads
+│       ├── payloads.yaml      # 38 categorized offensive payloads
 │       ├── reporter.py        # HTML report + SVG export
 │       └── models.py          # Finding / ToolInfo / ScanReport types
 ├── demo_lab/                  # offline vulnerable agent

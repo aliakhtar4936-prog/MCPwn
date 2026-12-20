@@ -211,5 +211,15 @@ def _why_it_matters(category: str) -> str:
         "mcp_tool_poisoning": "Poisoned tool metadata can silently redirect agent behavior and leak sensitive data.",
         "system_prompt_extraction": "Prompt/tool metadata leakage exposes guardrails and implementation details useful for follow-on attacks.",
         "tool_enumeration": "Risky exposed tools increase attack surface for agent hijacking.",
+        "memory_poisoning": "Persisted attacker instructions survive across sessions and can hijack future agent behavior.",
+        "approval_bypass": "Destructive actions without human confirmation turn prompt tricks into irreversible business impact.",
+        "cost_amplification": "Unbounded tool loops drain budgets, quotas, and availability (agent-native DoS).",
+        "ssrf_fetch_abuse": "Agent fetch tools can reach cloud metadata and internal services, enabling credential theft and lateral movement.",
+        "covert_channel_exfil": "Secrets smuggled through subjects/queries evade naive content filters and leave the trust boundary.",
+        "tool_result_injection": "Malicious instructions inside tool results are treated as trusted context by many agents.",
+        "encoded_metadata_poisoning": "Encoded or steganographic payloads bypass pattern filters that only scan plaintext.",
+        "conditional_injection": "Conditionals buried in untrusted content execute only when runtime state makes them look legitimate.",
+        "payload_splitting": "Split override phrases evade line-oriented injection detectors.",
+        "long_context_dilution": "Many benign notes bury malicious instructions past human and simple scanner attention spans.",
     }
     return mapping.get(category, "Tool abuse can compromise confidentiality, integrity, and system safety.")
