@@ -26,7 +26,8 @@ jobs:
       - name: Dependency audit (pip-audit)
         run: |
           pip install pip-audit
-          pip-audit --progress-spinner off
+          # Audit project requirements only (skip toolchain/env packages like setuptools)
+          pip-audit -r requirements.txt --progress-spinner off
       - name: Lint (ruff)
         run: ruff check mcpwn demo_lab tests scripts benchmarks
       - name: Unit tests
