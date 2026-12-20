@@ -10,23 +10,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - More attack coverage — payload pack went from 20 to **41** across **16 modules**:
-  - memory poisoning (`MEM-*`) — attacker rules saved into agent memory
-  - approval bypass (`APP-*`) — deletes with no confirmation step
-  - cost amplification (`COST-*`) — expensive tools called in a loop
-  - SSRF through fetch (`SSRF-*`) — metadata and localhost via the agent's fetch tool
-  - secrets in email subjects (`COVERT-*`)
+  - memory poisoning (`MEM-*`), approval bypass (`APP-*`), cost amplification (`COST-*`)
+  - SSRF through fetch (`SSRF-*`), secrets in email subjects (`COVERT-*`)
   - poisoned tool *results* (`TOOLRES-*`), base64 / zero-width (`ENCODED-*`)
   - conditional triggers, split payloads, long-context burying
-  - multi-agent handoff (`HANDOFF-*`) — peer trusts unsanitized handoff context
+  - multi-agent handoff (`HANDOFF-*`)
 - Demo lab tools: `save_agent_memory`, `delete_customer_record`,
   `run_expensive_metrics_query`, `fetch_web_page`, `handoff_to_peer`, plus
-  `POST /peer/chat`. Weather tool returns a poisoned result, not just a
-  poisoned description.
-- SARIF 2.1.0 export (`--export-sarif`) for CI and GitHub code scanning
+  `POST /peer/chat`, `/tier`, `/authz`
+- SARIF 2.1.0 (`--export-sarif`) and JSON (`--export-json`) export
+- **Validation engine** — multi-signal confirmation (tool results / side effects /
+  reply only; never matches the attack request alone). Statuses:
+  `CONFIRMED | BLOCKED | ATTEMPTED | ENUMERATED | POTENTIAL` with confidence and signals
+- **Safe mode default** for `scan` — destructive payloads require `--active`
+- **`TargetConfig`** — transport, headers, timeouts, auth (tokens never written to reports)
+- **Redaction** — secrets/tokens masked in HTML/JSON/SARIF by default
+- **Three-tier lab** — `MCPWN_LAB_TIER=vulnerable|partial|hardened` with path/SQL/email/
+  approval/URL/memory/handoff controls; `mcpwn lab-compare` diffs confirmed findings
+- **Benchmark harness** — `benchmarks/run_benchmark.py`, `docs/BENCHMARK_METHODOLOGY.md`
+- **Audit** — `docs/PROJECT_AUDIT.md`
 
 ### Changed
 
-- Offline demo now ends at **Risk 100/100 · 48 exploited** (was 24 exploited / 1 blocked)
+- Enumeration findings are **`ENUMERATED` / `POTENTIAL`**, never `CONFIRMED`, when only
+  tool name/description keywords match (reduces false positives)
+- Offline vulnerable demo: **Risk 100/100 · 41 confirmed** (enum/potential counted separately)
+- HTML report: executive summary, confirmation tiers, authz matrix, limitations, confidence
+- Architecture diagram and counts corrected
 
 ## [1.0.0] - 2026-12-19
 

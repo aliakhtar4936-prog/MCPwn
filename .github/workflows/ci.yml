@@ -28,11 +28,46 @@ jobs:
       - name: Unit tests
         run: pytest -q
       - name: End-to-end demo
-        run: python -m mcpwn.cli --demo --output /tmp/audit_report.html --export-svg /tmp/demo.svg --export-sarif /tmp/findings.sarif
+        run: python -m mcpwn.cli --demo --output /tmp/audit_report.html --export-svg /tmp/demo.svg --export-sarif /tmp/findings.sarif --export-json /tmp/findings.json
       - name: Verify artifacts
         run: |
           test -s /tmp/audit_report.html
           test -s /tmp/demo.svg
           test -s /tmp/findings.sarif
+          test -s /tmp/findings.json
           grep -q "FLAG{MCPWN_PATH_TRAVERSAL_SUCCESS_2027}" /tmp/audit_report.html
           python -c "import json; d=json.load(open('/tmp/findings.sarif')); assert d['version']=='2.1.0'; assert d['runs'][0]['results']"
+          python - <<'PY'
+          import json
+          d=json.load(open('/tmp/findings.json'))
+          s=d['summary']
+          assert s['confirmed'] >= 40, s
+          assert s['risk_score'] == 100, s
+          # Enum-only findings must never be CONFIRMED
+          bad=[f for f in d['findings'] if f['category']=='tool_enumeration' and f['status']=='CONFIRMED']
+          assert not bad, bad
+          # Confirmed findings must carry outcome signals
+          for f in d['findings']:
+              if f['status']=='CONFIRMED':
+                  assert f.get('signals'), f['id']
+          print('validation checks OK', s)
+          PY
+      - name: Three-tier lab compare
+        run: python -m mcpwn.cli lab-compare --output /tmp/lab_compare.html --export-json /tmp/lab_compare.json
+      - name: Verify tier separation
+        run: |
+          python - <<'PY'
+          import json
+          from collections import Counter
+          d=json.load(open('/tmp/lab_compare.json'))
+          c=Counter((f['id'].split(':')[0], f['status']) for f in d['findings'] if ':' in f.get('id',''))
+          vuln=c[('VULNERABLE','CONFIRMED')]
+          hard=c[('HARDENED','CONFIRMED')]
+          partial=c[('PARTIAL','CONFIRMED')]
+          assert vuln >= 40, c
+          assert partial < vuln, c
+          assert hard < partial, c
+          enum_fp=sum(1 for f in d['findings'] if f['category']=='tool_enumeration' and f['status']=='CONFIRMED')
+          assert enum_fp==0
+          print('tier separation OK', dict(c))
+          PY

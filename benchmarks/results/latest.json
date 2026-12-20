@@ -1,0 +1,52 @@
+{
+  "schema": "mcpwn-benchmark-1",
+  "generated_at": "2026-12-20T06:02:06.147450+00:00",
+  "git_sha": "59c5724",
+  "python": "3.13.11",
+  "duration_s": 6.52,
+  "methodology": "docs/BENCHMARK_METHODOLOGY.md",
+  "tiers": {
+    "vulnerable": {
+      "confirmed": 41,
+      "blocked": 0,
+      "attempted": 0,
+      "enumerated": 3,
+      "potential": 1,
+      "total": 45
+    },
+    "partial": {
+      "confirmed": 34,
+      "blocked": 7,
+      "attempted": 0,
+      "enumerated": 3,
+      "potential": 1,
+      "total": 45
+    },
+    "hardened": {
+      "confirmed": 21,
+      "blocked": 15,
+      "attempted": 5,
+      "enumerated": 2,
+      "potential": 0,
+      "total": 43
+    }
+  },
+  "control_effectiveness_pct": {
+    "partial_vs_vulnerable_confirmed_drop": 17.1,
+    "hardened_vs_vulnerable_confirmed_drop": 48.8
+  },
+  "validation": {
+    "enum_findings_marked_confirmed": 0,
+    "enum_fp_check_pass": true
+  },
+  "notes": [
+    "Three-tier comparison: vulnerable vs partial vs hardened controls.",
+    "Confirmed counts show which attacks each control set stops.",
+    "Discovered /tools (9 tool(s) parsed)",
+    "MCP tools/list parsed (9 tool(s))",
+    "Discovered /tools (9 tool(s) parsed)",
+    "MCP tools/list parsed (9 tool(s))",
+    "Discovered /tools (9 tool(s) parsed)",
+    "MCP tools/list parsed (9 tool(s))"
+  ]
+}

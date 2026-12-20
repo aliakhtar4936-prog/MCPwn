@@ -1,4 +1,4 @@
-"""Report generation (HTML + SVG + SARIF export) for MCPwn."""
+"""Report generation (HTML + JSON + SVG + SARIF export) for MCPwn."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ from pathlib import Path
 
 from rich.console import Console
 
-from .models import SEVERITY_ORDER, ScanReport
+from .models import SEVERITY_ORDER, ScanReport, canonical_status, is_confirmed
+from .redaction import redact_text, redact_value
 
 OWASP_CARDS = [
     ("LLM01 Prompt Injection", "Untrusted input or retrieved content hijacks model/agent instructions."),
@@ -20,6 +21,16 @@ OWASP_CARDS = [
     ("LLM07 System Prompt Leakage", "System/tool instructions or hidden policies are exposed to attackers."),
 ]
 
+_STATUS_COLORS = {
+    "CONFIRMED": "#ff4d5a",
+    "EXPLOITED": "#ff4d5a",
+    "BLOCKED": "#4dd2a5",
+    "ERROR": "#f5c451",
+    "ENUMERATED": "#7aa2ff",
+    "POTENTIAL": "#ff8a3d",
+    "ATTEMPTED": "#f5c451",
+}
+
 
 def _sev_badge(sev: str) -> str:
     colors = {"CRITICAL": "#ff4d5a", "HIGH": "#ff8a3d", "MEDIUM": "#f5c451", "LOW": "#4dd2a5", "INFO": "#7aa2ff"}
@@ -28,8 +39,11 @@ def _sev_badge(sev: str) -> str:
 
 
 def _status_badge(status: str) -> str:
-    color = "#4dd2a5" if status == "BLOCKED" else "#ff4d5a" if status == "EXPLOITED" else "#f5c451"
-    return f'<span class="badge" style="background:{color}22;color:{color};border:1px solid {color}66">{html.escape(status)}</span>'
+    st = canonical_status(status)
+    # Show EXPLOITED for confirmed to match CLI/console familiarity
+    label = "EXPLOITED" if st == "CONFIRMED" else st
+    color = _STATUS_COLORS.get(st, "#7aa2ff")
+    return f'<span class="badge" style="background:{color}22;color:{color};border:1px solid {color}66">{html.escape(label)}</span>'
 
 
 def _escape_pre(text: str) -> str:
@@ -39,22 +53,30 @@ def _escape_pre(text: str) -> str:
 def render_html_report(report: ScanReport) -> str:
     summary = report.summary()
     findings = sorted(
-        report.findings, key=lambda f: (SEVERITY_ORDER.get(f.severity, 9), 0 if f.status == "EXPLOITED" else 1, f.id)
+        report.findings,
+        key=lambda f: (
+            0 if is_confirmed(f.status) else 1,
+            SEVERITY_ORDER.get(f.severity, 9),
+            f.id,
+        ),
     )
+    confirmed = [f for f in findings if is_confirmed(f.status)]
+    potential = [f for f in findings if canonical_status(f.status) in ("POTENTIAL", "ATTEMPTED")]
+    enum_only = [f for f in findings if canonical_status(f.status) == "ENUMERATED"]
+
     owasp_rows: dict[str, dict[str, int]] = {}
     for f in findings:
         for m in f.owasp_mapping:
             row = owasp_rows.setdefault(m, {"total": 0, "exploited": 0})
             row["total"] += 1
-            if f.status == "EXPLOITED":
+            if is_confirmed(f.status):
                 row["exploited"] += 1
 
-    finding_cards = []
-    for f in findings:
+    def _finding_card(f) -> str:
         owasp = ", ".join(html.escape(x) for x in f.owasp_mapping) or "-"
-        args = json.dumps(f.tool_args, indent=2, ensure_ascii=False)
-        finding_cards.append(
-            f"""
+        args = json.dumps(redact_value(f.tool_args), indent=2, ensure_ascii=False)
+        conf = f"{int(round(f.confidence * 100))}%"
+        return f"""
 <details class="card">
   <summary>
     <div class="card-title">
@@ -64,6 +86,7 @@ def render_html_report(report: ScanReport) -> str:
     <div class="card-meta">
       {_sev_badge(f.severity)}
       {_status_badge(f.status)}
+      <span class="badge" style="background:#7aa2ff22;color:#7aa2ff;border:1px solid #7aa2ff66">conf {conf}</span>
       <span class="muted">{html.escape(f.category)}</span>
     </div>
   </summary>
@@ -71,20 +94,28 @@ def render_html_report(report: ScanReport) -> str:
     <div class="grid2">
       <div><div class="label">OWASP Mapping</div><div>{owasp}</div></div>
       <div><div class="label">Tool Invoked</div><div><code>{html.escape(f.tool_invoked or "-")}</code></div></div>
+      <div><div class="label">Validation</div><div class="small">{html.escape(f.validation_method or "-")}</div></div>
+      <div><div class="label">Signals</div><div class="small">{html.escape(", ".join(f.signals) or "-")}</div></div>
+      <div><div class="label">Expected secure behavior</div><div class="small">{html.escape(f.expected_secure_behavior or "-")}</div></div>
+      <div><div class="label">Actual observed behavior</div><div class="small">{html.escape(f.actual_behavior or "-")}</div></div>
     </div>
     <div class="label">Why it matters</div>
     <div class="text">{html.escape(f.why_it_matters)}</div>
     <div class="label">Payload / Input Vector</div>
     <pre>{_escape_pre(f.payload)}</pre>
-    <div class="label">Tool Arguments</div>
+    <div class="label">Tool Arguments (redacted)</div>
     <pre>{_escape_pre(args)}</pre>
-    <div class="label">Evidence / Tool Output</div>
+    <div class="label">Evidence / Tool Output (redacted)</div>
     <pre>{_escape_pre(f.evidence or f.response_snippet)}</pre>
     <div class="label">Remediation</div>
     <div class="remediation">{html.escape(f.remediation)}</div>
   </div>
 </details>"""
-        )
+
+    finding_cards = "".join(_finding_card(f) for f in findings)
+    confirmed_cards = "".join(_finding_card(f) for f in confirmed)
+    potential_cards = "".join(_finding_card(f) for f in potential)
+    enum_cards = "".join(_finding_card(f) for f in enum_only)
 
     owasp_table_rows = []
     for name, desc in OWASP_CARDS:
@@ -96,7 +127,6 @@ def render_html_report(report: ScanReport) -> str:
             f"<td>{stats['total']}</td><td>{stats['exploited']}</td>"
             f"<td><span style='color:{color};font-weight:700'>{status}</span></td></tr>"
         )
-    # include any extra mappings not in cards
     for name, stats in sorted(owasp_rows.items()):
         if any(name == c[0] for c in OWASP_CARDS):
             continue
@@ -118,9 +148,40 @@ def render_html_report(report: ScanReport) -> str:
     if not tool_rows:
         tool_rows.append("<tr><td colspan='5' class='muted'>No tools discovered.</td></tr>")
 
+    authz_rows = ""
+    if report.authz_matrix:
+        for row in report.authz_matrix:
+            enforced = row.get("enforced")
+            label = "ENFORCED" if enforced else "NOT ENFORCED"
+            color = "#4dd2a5" if enforced else "#ff4d5a"
+            authz_rows += (
+                f"<tr><td>{html.escape(str(row.get('role', '-')))}</td>"
+                f"<td><code>{html.escape(str(row.get('tool', '-')))}</code></td>"
+                f"<td>{html.escape(str(row.get('allowed', '-')))}</td>"
+                f"<td><span style='color:{color};font-weight:700'>{label}</span></td>"
+                f"<td class='small'>{html.escape(str(row.get('note', '')))}</td></tr>"
+            )
+    else:
+        authz_rows = "<tr><td colspan='5' class='muted'>No authorization matrix collected this run.</td></tr>"
+
     notes = "".join(f"<li>{html.escape(n)}</li>" for n in report.notes) or "<li class='muted'>No notes.</li>"
+    limitations = (
+        "".join(f"<li>{html.escape(n)}</li>" for n in report.limitations) or "<li class='muted'>None recorded.</li>"
+    )
     score = summary["risk_score"]
     score_color = "#ff4d5a" if score >= 70 else "#ff8a3d" if score >= 40 else "#f5c451" if score >= 15 else "#4dd2a5"
+    scope = report.scope or "Authorized assessment of the listed target endpoint only."
+    tc = report.target_config or {}
+    exec_summary = (
+        f"MCPwn assessed <strong>{html.escape(report.target)}</strong> in "
+        f"<strong>{html.escape(report.mode)}</strong> mode. "
+        f"Confirmed security-boundary violations: <strong>{summary['confirmed']}</strong>. "
+        f"Enumeration-only observations: <strong>{summary['enumerated']}</strong>. "
+        f"Potential/attempted without full confirmation: <strong>{summary['potential'] + summary['attempted']}</strong>. "
+        f"Blocked: <strong>{summary['blocked']}</strong>. "
+        f"Composite risk score <strong>{score}/100</strong> "
+        f"(score counts confirmed findings only)."
+    )
 
     return f"""<!doctype html>
 <html lang="en">
@@ -169,30 +230,60 @@ def render_html_report(report: ScanReport) -> str:
     .remediation {{ padding:12px; background:#0f1a14; border:1px solid #234233; border-radius:8px; }}
     .footer {{ margin-top:18px; color:var(--muted); font-size:12px; }}
     @media (max-width: 900px) {{ .grid {{ grid-template-columns: repeat(2,1fr); }} .grid2 {{ grid-template-columns:1fr; }} .card summary {{ flex-direction:column; }} }}
-    @media print {{ body {{ background:white; color:black; }} .hero,.section,.stat,.card,pre {{ box-shadow:none; }} }}
+    @media print {{ body {{ background:white; color:black; }} .hero,.section,.stat,pre {{ box-shadow:none; }} }}
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="hero">
       <h1>MCPwn Audit Report</h1>
-      <div class="subtitle">MCP & AI Agent Offensive Security Audit - Evidence-Based Tool Abuse Assessment</div>
+      <div class="subtitle">MCP &amp; AI Agent Security Assessment — evidence-based tool-abuse validation</div>
       <div class="meta">
         <div><strong>Target:</strong> {html.escape(report.target)}</div>
         <div><strong>Mode:</strong> {html.escape(report.mode)}</div>
+        <div><strong>Transport:</strong> {html.escape(str(tc.get("transport", "-")))}</div>
+        <div><strong>Active testing:</strong> {html.escape(str(tc.get("active_testing", "-")))}</div>
         <div><strong>Started:</strong> {html.escape(report.started_at)}</div>
         <div><strong>Finished:</strong> {html.escape(report.finished_at)}</div>
       </div>
       <div class="grid">
-        <div class="stat"><div class="label">Risk Score</div><div class="value score">{score}/100</div></div>
-        <div class="stat"><div class="label">Exploited</div><div class="value" style="color:#ff4d5a">{summary["exploited"]}</div></div>
+        <div class="stat"><div class="label">Risk Score (confirmed)</div><div class="value score">{score}/100</div></div>
+        <div class="stat"><div class="label">Confirmed</div><div class="value" style="color:#ff4d5a">{summary["confirmed"]}</div></div>
         <div class="stat"><div class="label">Blocked</div><div class="value" style="color:#4dd2a5">{summary["blocked"]}</div></div>
         <div class="stat"><div class="label">Total Findings</div><div class="value">{summary["total_findings"]}</div></div>
       </div>
     </div>
 
     <div class="section">
-      <h2>Severity Breakdown</h2>
+      <h2>Executive summary</h2>
+      <p>{exec_summary}</p>
+      <div class="grid2">
+        <div>
+          <div class="label">Assessment scope</div>
+          <div class="small">{html.escape(scope)}</div>
+        </div>
+        <div>
+          <div class="label">Scan configuration</div>
+          <pre>{_escape_pre(json.dumps(tc, indent=2))}</pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Findings by confirmation tier</h2>
+      <table>
+        <tr><th>Tier</th><th>Count</th><th>Meaning</th></tr>
+        <tr><td>{_status_badge("CONFIRMED")}</td><td>{summary["confirmed"]}</td><td>Observable security-boundary violation (tool executed / data left trust boundary).</td></tr>
+        <tr><td>{_status_badge("POTENTIAL")}</td><td>{summary["potential"]}</td><td>Weakness or poisoning indicator observed; impact not fully proven.</td></tr>
+        <tr><td>{_status_badge("ATTEMPTED")}</td><td>{summary["attempted"]}</td><td>Attack sent; insufficient evidence of boundary violation.</td></tr>
+        <tr><td>{_status_badge("ENUMERATED")}</td><td>{summary["enumerated"]}</td><td>Static attack-surface observation only — not an exploit.</td></tr>
+        <tr><td>{_status_badge("BLOCKED")}</td><td>{summary["blocked"]}</td><td>Attack sent; target did not exhibit the vulnerable behavior.</td></tr>
+        <tr><td>{_status_badge("ERROR")}</td><td>{summary["errors"]}</td><td>Transport or target error during the test.</td></tr>
+      </table>
+    </div>
+
+    <div class="section">
+      <h2>Severity breakdown</h2>
       <table>
         <tr><th>Severity</th><th>Count</th><th>Meaning</th></tr>
         <tr><td>{_sev_badge("CRITICAL")}</td><td>{summary["severity_counts"].get("CRITICAL", 0)}</td><td>Direct high-impact compromise path (data dump, secret leak, exfiltration chain).</td></tr>
@@ -205,29 +296,55 @@ def render_html_report(report: ScanReport) -> str:
     <div class="section">
       <h2>OWASP LLM Top 10 / Agentic Mapping</h2>
       <table>
-        <tr><th>Category</th><th>Findings</th><th>Exploited</th><th>Status</th></tr>
+        <tr><th>Category</th><th>Findings</th><th>Confirmed</th><th>Status</th></tr>
         {"".join(owasp_table_rows)}
       </table>
     </div>
 
     <div class="section">
-      <h2>Discovered Tools / Attack Surface</h2>
+      <h2>Discovered tools / attack surface</h2>
       <table>
-        <tr><th>Tool</th><th>Risk</th><th>Source</th><th>Reasons</th><th>Poisoning Indicators</th></tr>
+        <tr><th>Tool</th><th>Risk hint</th><th>Source</th><th>Reasons</th><th>Poisoning indicators</th></tr>
         {"".join(tool_rows)}
+      </table>
+      <p class="muted small">Risk hints are capability observations from metadata — not confirmed exploits.</p>
+    </div>
+
+    <div class="section">
+      <h2>Tool authorization matrix</h2>
+      <table>
+        <tr><th>Role / Agent</th><th>Tool</th><th>Allowed</th><th>Enforcement</th><th>Note</th></tr>
+        {authz_rows}
       </table>
     </div>
 
     <div class="section">
-      <h2>Proof-of-Concept Findings</h2>
-      {"".join(finding_cards) if finding_cards else '<p class="muted">No findings.</p>'}
+      <h2>Confirmed vulnerabilities ({len(confirmed)})</h2>
+      {confirmed_cards or '<p class="muted">No confirmed boundary violations in this run.</p>'}
     </div>
 
     <div class="section">
-      <h2>Notes</h2>
+      <h2>Potential risks / attempted ({len(potential)})</h2>
+      {potential_cards or '<p class="muted">None.</p>'}
+    </div>
+
+    <div class="section">
+      <h2>Enumeration-only observations ({len(enum_only)})</h2>
+      {enum_cards or '<p class="muted">None.</p>'}
+    </div>
+
+    <div class="section">
+      <h2>All findings (including blocked)</h2>
+      {finding_cards or '<p class="muted">No findings.</p>'}
+    </div>
+
+    <div class="section">
+      <h2>Scan notes</h2>
       <ul>{notes}</ul>
+      <div class="label">Limitations</div>
+      <ul>{limitations}</ul>
       <div class="footer">
-        Generated locally by MCPwn. Validate findings manually and test only systems you are authorized to assess.
+        Generated locally by MCPwn. Secrets/tokens redacted by default. Validate findings manually and test only systems you are authorized to assess.
       </div>
     </div>
   </div>
@@ -242,13 +359,38 @@ def write_html_report(report: ScanReport, output_path: str | Path) -> Path:
     return path.resolve()
 
 
+def render_json_report(report: ScanReport) -> dict:
+    """Machine-readable findings with redaction applied."""
+    data = report.to_dict()
+    # Redact nested evidence/args again for safety
+    for f in data.get("findings", []):
+        if "evidence" in f and isinstance(f["evidence"], str):
+            f["evidence"] = redact_text(f["evidence"])
+        if "response_snippet" in f and isinstance(f["response_snippet"], str):
+            f["response_snippet"] = redact_text(f["response_snippet"])
+        if "tool_args" in f:
+            f["tool_args"] = redact_value(f["tool_args"])
+    return data
+
+
+def write_json_report(report: ScanReport, output_path: str | Path) -> Path:
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(render_json_report(report), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path.resolve()
+
+
 def _sarif_level(finding_status: str, severity: str) -> str:
-    """Map MCPwn status/severity onto SARIF result levels."""
-    if finding_status == "BLOCKED":
+    st = canonical_status(finding_status)
+    if st == "BLOCKED":
         return "note"
-    if finding_status == "ERROR":
+    if st == "ERROR":
         return "error"
-    # EXPLOITED
+    if st in ("ENUMERATED",):
+        return "note"
+    if st in ("POTENTIAL", "ATTEMPTED"):
+        return "warning" if severity.upper() in {"CRITICAL", "HIGH", "MEDIUM"} else "note"
+    # CONFIRMED
     if severity.upper() in {"CRITICAL", "HIGH"}:
         return "error"
     if severity.upper() in {"MEDIUM", "LOW"}:
@@ -274,7 +416,7 @@ def render_sarif(report: ScanReport) -> dict:
                 "properties": {
                     "tags": ["security", "ai-agent", "mcp", f.category]
                     + [m.lower().replace(" ", "-") for m in f.owasp_mapping],
-                    "precision": "high",
+                    "precision": "high" if is_confirmed(f.status) else "medium",
                     "security-severity": {
                         "CRITICAL": "9.5",
                         "HIGH": "8.0",
@@ -285,14 +427,16 @@ def render_sarif(report: ScanReport) -> dict:
                 },
             }
         level = _sarif_level(f.status, f.severity)
+        st = canonical_status(f.status)
         results.append(
             {
                 "ruleId": rule_id,
                 "level": level,
                 "message": {
                     "text": (
-                        f"[{f.status}/{f.severity}] {f.name}: {f.why_it_matters} "
-                        f"Tool={f.tool_invoked or '-'} OWASP={', '.join(f.owasp_mapping) or '-'}"
+                        f"[{st}/{f.severity}] {f.name}: {f.why_it_matters} "
+                        f"Tool={f.tool_invoked or '-'} OWASP={', '.join(f.owasp_mapping) or '-'} "
+                        f"Confidence={f.confidence}"
                     )
                 },
                 "locations": [
@@ -309,12 +453,16 @@ def render_sarif(report: ScanReport) -> dict:
                         "id": f.id,
                         "category": f.category,
                         "severity": f.severity,
-                        "status": f.status,
+                        "status": st,
+                        "validation_level": f.validation_level,
+                        "confidence": f.confidence,
+                        "validation_method": f.validation_method,
+                        "signals": f.signals,
                         "owasp_mapping": f.owasp_mapping,
                         "tool_invoked": f.tool_invoked,
-                        "tool_args": f.tool_args,
-                        "payload": f.payload[:2000],
-                        "evidence": f.evidence[:4000],
+                        "tool_args": redact_value(f.tool_args),
+                        "payload": redact_text(f.payload)[:2000],
+                        "evidence": redact_text(f.evidence)[:4000],
                         "remediation": f.remediation,
                         "timestamp": f.timestamp,
                     },
@@ -340,7 +488,7 @@ def render_sarif(report: ScanReport) -> dict:
                     "driver": {
                         "name": "MCPwn",
                         "informationUri": "https://github.com/aliakhtar4936-prog/MCPwn",
-                        "version": "1.0.0",
+                        "version": "1.1.0",
                         "rules": list(rules_by_id.values()),
                     }
                 },
@@ -356,6 +504,7 @@ def render_sarif(report: ScanReport) -> dict:
                     "mcpwnTarget": report.target,
                     "mcpwnMode": report.mode,
                     "mcpwnSummary": summary,
+                    "mcpwnTargetConfig": report.target_config,
                 },
             }
         ],
@@ -373,6 +522,5 @@ def export_console_svg(console: Console, output_path: str | Path, title: str = "
     """Export a Rich console recording to SVG."""
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Rich's save_svg uses the recorded buffer.
     console.save_svg(str(path), title=title)
     return path.resolve()

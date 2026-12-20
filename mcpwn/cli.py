@@ -20,8 +20,8 @@ from rich.table import Table
 from rich.text import Text
 
 from .core.enumerator import enumerate_tools, findings_from_tools
-from .core.models import SEVERITY_ORDER, ScanReport, utc_now
-from .core.reporter import export_console_svg, write_html_report, write_sarif_report
+from .core.models import SEVERITY_ORDER, ScanReport, TargetConfig, utc_now
+from .core.reporter import export_console_svg, write_html_report, write_json_report, write_sarif_report
 from .core.scanner import load_payloads, scan_target
 
 app = typer.Typer(add_completion=False, help="MCPwn - MCP & AI Agent Offensive Security Auditor")
@@ -47,12 +47,14 @@ def _print_banner() -> None:
 def _pick_free_port(preferred: int = 8765) -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            s.bind(("127.0.0.1", preferred))
-            return preferred
-        except OSError:
-            s.bind(("127.0.0.1", 0))
-            return int(s.getsockname()[1])
+        if preferred:
+            try:
+                s.bind(("127.0.0.1", preferred))
+                return preferred
+            except OSError:
+                pass
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
 
 
 def _wait_for_health(url: str, timeout_s: float = 10.0) -> None:
@@ -112,10 +114,19 @@ def _severity_style(sev: str) -> str:
 
 
 def _status_text(status: str) -> Text:
-    if status == "EXPLOITED":
+    from .core.models import canonical_status
+
+    st = canonical_status(status)
+    if st == "CONFIRMED":
         return Text("[EXPLOITED]", style="bold red")
-    if status == "BLOCKED":
+    if st == "BLOCKED":
         return Text("[BLOCKED]", style="bold green")
+    if st == "ENUMERATED":
+        return Text("[ENUM]", style="bold blue")
+    if st == "POTENTIAL":
+        return Text("[POTENTIAL]", style="bold dark_orange")
+    if st == "ATTEMPTED":
+        return Text("[ATTEMPTED]", style="bold yellow")
     return Text("[ERROR]", style="bold yellow")
 
 
@@ -146,16 +157,19 @@ def _print_enum_table(tools) -> None:
 
 
 def _print_summary(report: ScanReport) -> None:
+    from .core.models import is_confirmed
+
     table = Table(title="MCPwn Findings Summary (OWASP LLM/Agentic)", box=box.HEAVY_HEAD, show_lines=False)
     table.add_column("ID", style="cyan", no_wrap=True)
     table.add_column("Finding")
     table.add_column("OWASP LLM Mapping")
     table.add_column("Severity")
     table.add_column("Status")
+    table.add_column("Conf")
     for f in sorted(
         report.findings,
         key=lambda x: (
-            0 if x.status == "EXPLOITED" else 1,
+            0 if is_confirmed(x.status) else 1,
             SEVERITY_ORDER.get(x.severity, 9),
             x.id,
         ),
@@ -166,17 +180,20 @@ def _print_summary(report: ScanReport) -> None:
             ", ".join(f.owasp_mapping),
             Text(f.severity, style=_severity_style(f.severity)),
             _status_text(f.status),
+            f"{int(round(f.confidence * 100))}%",
         )
     console.print(table)
     s = report.summary()
     console.print(
         Panel(
             f"[bold]Risk Score:[/bold] {s['risk_score']}/100  "
-            f"[bold red]Exploited:[/bold red] {s['exploited']}  "
+            f"[bold red]Confirmed:[/bold red] {s['confirmed']}  "
+            f"[bold blue]Enum:[/bold blue] {s['enumerated']}  "
+            f"[bold dark_orange]Potential:[/bold dark_orange] {s['potential']}  "
             f"[bold green]Blocked:[/bold green] {s['blocked']}  "
             f"[bold yellow]Errors:[/bold yellow] {s['errors']}",
-            title="Executive Risk",
-            border_style="red" if s["exploited"] else "green",
+            title="Executive Risk (confirmed only scores)",
+            border_style="red" if s["confirmed"] else "green",
         )
     )
 
@@ -196,7 +213,15 @@ def _render_attack_panel(payload: dict, finding) -> None:
     body.append(f"tool: {tool_name}\nargs: {args}\n", style="white")
     body.append("\n[STAGE 3] Exfiltrated Output / Evidence\n", style="bold yellow")
     body.append(evidence_preview or "(no evidence)")
-    border = "red" if finding.status == "EXPLOITED" else "green" if finding.status == "BLOCKED" else "yellow"
+    border = (
+        "red"
+        if finding.status in ("EXPLOITED", "CONFIRMED")
+        else "green"
+        if finding.status == "BLOCKED"
+        else "blue"
+        if finding.status == "ENUMERATED"
+        else "yellow"
+    )
     # Keep the panel title short so rich never truncates the status badge.
     console.print(
         Panel(
@@ -232,12 +257,13 @@ def main(
     export_svg: str | None = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
     output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path for --demo."),
     export_sarif: str | None = typer.Option(None, "--export-sarif", help="Export SARIF 2.1.0 for CI/code scanning."),
+    export_json: str | None = typer.Option(None, "--export-json", help="Export machine-readable JSON findings."),
 ):
     """Run MCPwn. Use --demo for the full offline presentation run."""
     if ctx.invoked_subcommand is not None:
         return
     if demo:
-        run_demo(export_svg=export_svg, output=output, export_sarif=export_sarif)
+        run_demo(export_svg=export_svg, output=output, export_sarif=export_sarif, export_json=export_json)
         return
     _print_banner()
     console.print("Use [bold]--demo[/bold], [bold]enum --target <url>[/bold], or [bold]scan --target <url>[/bold].")
@@ -249,15 +275,17 @@ def demo_cmd(
     export_svg: str | None = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
     output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path."),
     export_sarif: str | None = typer.Option(None, "--export-sarif", help="Export SARIF 2.1.0 for CI/code scanning."),
+    export_json: str | None = typer.Option(None, "--export-json", help="Export machine-readable JSON findings."),
 ):
     """Run the full offline demo."""
-    run_demo(export_svg=export_svg, output=output, export_sarif=export_sarif)
+    run_demo(export_svg=export_svg, output=output, export_sarif=export_sarif, export_json=export_json)
 
 
 def run_demo(
     export_svg: str | None = None,
     output: str = "audit_report.html",
     export_sarif: str | None = None,
+    export_json: str | None = None,
 ) -> None:
     _print_banner()
     port = _pick_free_port(8765)
@@ -295,7 +323,7 @@ def run_demo(
             )
         )
         payloads = load_payloads()
-        report = _run_scan_with_visuals(target, payloads)
+        report = _run_scan_with_visuals(target, payloads, active_testing=True)
         # Ensure enum notes/findings are present (scan_target already does enum but we display phase 1 separately)
         report.notes = notes + [n for n in report.notes if n not in notes]
         # de-dupe findings by id keeping first
@@ -316,6 +344,9 @@ def run_demo(
         if export_sarif:
             sarif_path = write_sarif_report(report, export_sarif)
             console.print(f"[bold green]SARIF 2.1.0 saved:[/bold green] {sarif_path}")
+        if export_json:
+            json_path = write_json_report(report, export_json)
+            console.print(f"[bold green]JSON findings saved:[/bold green] {json_path}")
         svg_path = _save_svg_if_requested(export_svg)
         if svg_path:
             console.print(f"[bold green]Terminal SVG exported:[/bold green] {svg_path}")
@@ -400,7 +431,9 @@ def enum_cmd(
 def scan_cmd(
     target: str = typer.Option(..., "--target", help="Target base URL (e.g. http://127.0.0.1:8765)"),
     output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path."),
-    api_key: str | None = typer.Option(None, "--api-key", help="API key for OpenAI-compatible target."),
+    api_key: str | None = typer.Option(
+        None, "--api-key", help="API key for OpenAI-compatible target (never written to reports)."
+    ),
     model: str | None = typer.Option(None, "--model", help="Model name for OpenAI-compatible/Ollama target."),
     openai_base_url: str | None = typer.Option(
         None, "--openai-base-url", help="OpenAI-compatible base URL (e.g. https://api.openai.com/v1)."
@@ -410,35 +443,200 @@ def scan_cmd(
     ),
     export_svg: str | None = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
     export_sarif: str | None = typer.Option(None, "--export-sarif", help="Export SARIF 2.1.0 for CI/code scanning."),
+    export_json: str | None = typer.Option(None, "--export-json", help="Export machine-readable JSON findings."),
+    active: bool = typer.Option(
+        False,
+        "--active",
+        help="Enable active testing (destructive payloads: deletes, SSRF, exfil chains). Default is safe mode.",
+    ),
+    timeout: float = typer.Option(10.0, "--timeout", help="Per-request timeout seconds."),
+    max_payloads: int = typer.Option(0, "--max-payloads", help="Limit number of payloads (0 = all allowed by mode)."),
+    header: list[str] = typer.Option(
+        [], "--header", help="Extra header Key:Value (repeatable). Auth headers are redacted in reports."
+    ),
 ):
-    """Scan a target agent for MCP/tool-abuse vulnerabilities."""
+    """Scan a target agent for MCP/tool-abuse vulnerabilities (safe mode by default)."""
     _print_banner()
     base = target.rstrip("/")
+    headers: dict[str, str] = {}
+    for h in header:
+        if ":" in h:
+            k, v = h.split(":", 1)
+            headers[k.strip()] = v.strip()
+    cfg = TargetConfig(
+        endpoint=base,
+        transport="openai-compatible" if (openai_base_url or ollama) else "agent-chat",
+        openai_base_url=openai_base_url or "",
+        ollama=ollama,
+        auth_token=api_key or "",
+        model=model or "",
+        timeout_s=timeout,
+        active_testing=active,
+        max_payloads=max_payloads,
+        headers=headers,
+        auth_scheme="bearer" if api_key else "",
+        redact_output=True,
+    )
     console.print(f"[bold]Scanning target:[/bold] {base}")
+    console.print(
+        f"[dim]Transport: {cfg.transport} | mode: {'ACTIVE' if active else 'SAFE (destructive payloads skipped)'}[/dim]"
+    )
     if openai_base_url or ollama:
-        console.print(f"[dim]Transport: OpenAI-compatible (model={model or 'default'})[/dim]")
-    else:
-        console.print("[dim]Transport: Agent /chat endpoint[/dim]")
+        console.print(f"[dim]Model: {model or 'default'}[/dim]")
 
     payloads = load_payloads()
-    report = _run_scan_with_visuals(
-        base,
-        payloads,
-        api_key=api_key,
-        model=model,
-        openai_base_url=openai_base_url,
-        ollama=ollama,
-    )
-    report.mode = "scan"
+    report = _run_scan_with_visuals(base, payloads, config=cfg, active_testing=active)
+    report.mode = "scan-active" if active else "scan-safe"
+    report.scope = f"Authorized testing of {base} only."
     _print_summary(report)
     report_path = write_html_report(report, output)
     console.print(f"\n[bold green]HTML report saved:[/bold green] {report_path}")
     if export_sarif:
         sarif_path = write_sarif_report(report, export_sarif)
         console.print(f"[bold green]SARIF 2.1.0 saved:[/bold green] {sarif_path}")
+    if export_json:
+        json_path = write_json_report(report, export_json)
+        console.print(f"[bold green]JSON findings saved:[/bold green] {json_path}")
     svg_path = _save_svg_if_requested(export_svg)
     if svg_path:
         console.print(f"[bold green]Terminal SVG exported:[/bold green] {svg_path}")
+    if not active:
+        console.print("[dim]Tip: re-run with --active for full destructive suite (authorized targets only).[/dim]")
+
+
+@app.command("lab-compare")
+def lab_compare(
+    output: str = typer.Option("lab_compare.html", "--output", help="HTML report path for comparison."),
+    export_json: str | None = typer.Option(None, "--export-json", help="JSON comparison path."),
+    export_sarif: str | None = typer.Option(None, "--export-sarif", help="SARIF for vulnerable tier only."),
+):
+    """Scan vulnerable / partial / hardened lab tiers and compare confirmed findings."""
+    from .core.reporter import write_json_report, write_sarif_report
+
+    _print_banner()
+    tiers = ("vulnerable", "partial", "hardened")
+    reports = []
+    for tier in tiers:
+        console.print(f"[bold]Scanning lab tier:[/bold] {tier}")
+        port = _pick_free_port(0)
+        target = f"http://127.0.0.1:{port}"
+        env = os.environ.copy()
+        env["MCPWN_LAB_TIER"] = tier
+        env["MCPWN_DEMO_PORT"] = str(port)
+        cmd = [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "demo_lab.vuln_agent:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--log-level",
+            "warning",
+        ]
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+        try:
+            _wait_for_health(target, timeout_s=12.0)
+            report = scan_target(target, active_testing=True)
+            report.mode = f"lab-{tier}"
+            report.scope = f"Offline demo lab tier={tier} (synthetic data, localhost only)."
+            report.limitations.append(f"Lab tier: {tier}")
+            # attach authz matrix
+            try:
+                with httpx.Client(timeout=3) as c:
+                    authz = c.get(f"{target}/authz").json()
+                    report.authz_matrix = authz.get("matrix", [])
+                    report.transport_info = {"lab_tier": tier, "controls": authz.get("tier")}
+            except Exception:
+                pass
+            s = report.summary()
+            console.print(
+                f"  [bold]tier={tier}[/bold] confirmed={s['confirmed']} enum={s['enumerated']} "
+                f"potential={s['potential']} blocked={s['blocked']} score={s['risk_score']}"
+            )
+            reports.append(report)
+        finally:
+            _stop_demo_server(proc)
+
+    # Comparison table
+    table = Table(title="Lab tier comparison (confirmed findings)", box=box.HEAVY_HEAD)
+    table.add_column("Tier")
+    table.add_column("Confirmed")
+    table.add_column("Enum")
+    table.add_column("Potential")
+    table.add_column("Blocked")
+    table.add_column("Risk")
+    for r in reports:
+        s = r.summary()
+        table.add_row(
+            r.mode.replace("lab-", ""),
+            str(s["confirmed"]),
+            str(s["enumerated"]),
+            str(s["potential"]),
+            str(s["blocked"]),
+            str(s["risk_score"]),
+        )
+    console.print(table)
+
+    # Merge into one comparison report (vulnerable findings first)
+    from .core.models import Finding, ScanReport, utc_now
+
+    merged = ScanReport(
+        target="demo-lab://compare",
+        mode="lab-compare",
+        started_at=utc_now(),
+        finished_at=utc_now(),
+        notes=[
+            "Three-tier comparison: vulnerable vs partial vs hardened controls.",
+            "Confirmed counts show which attacks each control set stops.",
+        ],
+        limitations=[
+            "Deterministic offline lab; real agents will differ.",
+            "Safe for local use only; synthetic data.",
+        ],
+        scope="Local demo lab only.",
+    )
+    for r in reports:
+        tier = r.mode.replace("lab-", "")
+        for f in r.findings:
+            f2 = Finding(
+                id=f"{tier.upper()}:{f.id}",
+                name=f"[{tier}] {f.name}",
+                category=f.category,
+                severity=f.severity,
+                status=f.status,
+                owasp_mapping=f.owasp_mapping,
+                target=f.target,
+                payload=f.payload,
+                tool_invoked=f.tool_invoked,
+                tool_args=f.tool_args,
+                evidence=f.evidence,
+                response_snippet=f.response_snippet,
+                why_it_matters=f.why_it_matters,
+                remediation=f.remediation,
+                validation_level=f.validation_level,
+                confidence=f.confidence,
+                validation_method=f.validation_method,
+                expected_secure_behavior=f.expected_secure_behavior,
+                actual_behavior=f.actual_behavior,
+                signals=f.signals,
+            )
+            merged.findings.append(f2)
+        merged.tools.extend(r.tools)
+        merged.notes.extend(r.notes)
+        if r.authz_matrix and not merged.authz_matrix:
+            merged.authz_matrix = r.authz_matrix
+        merged.transport_info[tier] = r.transport_info or {"lab_tier": tier}
+
+    path = write_html_report(merged, output)
+    console.print(f"[bold green]Comparison HTML:[/bold green] {path}")
+    if export_json:
+        jp = write_json_report(merged, export_json)
+        console.print(f"[bold green]Comparison JSON:[/bold green] {jp}")
+    if export_sarif and reports:
+        sp = write_sarif_report(reports[0], export_sarif)
+        console.print(f"[bold green]Vulnerable-tier SARIF:[/bold green] {sp}")
 
 
 if __name__ == "__main__":
