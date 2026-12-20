@@ -366,8 +366,18 @@ def enum_cmd(
         help='Real MCP stdio command, e.g. "mcp-server-git --repository /path" or "npx -y @modelcontextprotocol/server-filesystem /tmp".',
     ),
     output: str | None = typer.Option(None, "--output", help="Optional JSON output path."),
+    save_baseline: str | None = typer.Option(
+        None, "--save-baseline", help="Write a tool-description baseline snapshot to this JSON path."
+    ),
+    baseline: str | None = typer.Option(
+        None, "--baseline", help="Compare current tools against a prior baseline JSON (drift findings)."
+    ),
 ):
     """Enumerate exposed agent/MCP tools and flag risky capabilities."""
+    from .core.baseline import diff_baselines, findings_from_diff, load_baseline, snapshot_tools
+    from .core.baseline import save_baseline as _save_bl
+    from .core.enumerator import enumerate_tools_ex
+
     _print_banner()
     if not target and not mcp_stdio:
         console.print("[bold red]Provide --target or --mcp-stdio[/bold red]")
@@ -375,6 +385,8 @@ def enum_cmd(
 
     tools: list = []
     notes: list[str] = []
+    transport_meta: dict = {}
+    surface: list = []
     base = target.rstrip("/") if target else ""
 
     if mcp_stdio:
@@ -385,8 +397,7 @@ def enum_cmd(
         base = f"mcp-stdio:{mcp_stdio}"
     if target:
         console.print(f"[bold]Enumerating target:[/bold] {base}")
-        http_tools, http_notes = enumerate_tools(base)
-        # merge (stdio first if present)
+        http_tools, http_notes, transport_meta, surface = enumerate_tools_ex(base)
         seen = {(t.name, t.source) for t in tools}
         for t in http_tools:
             if (t.name, t.source) not in seen:
@@ -398,6 +409,33 @@ def enum_cmd(
         console.print(f"[dim]- {n}[/dim]")
     _print_enum_table(tools)
     findings = findings_from_tools(tools, base or mcp_stdio or "-")
+    findings.extend(surface)
+
+    if baseline:
+        try:
+            old = load_baseline(baseline)
+            snap = snapshot_tools(tools, base or mcp_stdio or "-", notes=notes, transport_info=transport_meta)
+            diff = diff_baselines(old, snap)
+            drift = findings_from_diff(diff, base or mcp_stdio or "-")
+            findings.extend(drift)
+            if diff.get("drift"):
+                console.print(
+                    Panel(
+                        f"[bold yellow]Baseline drift[/bold yellow]\n"
+                        f"added={diff.get('added')} removed={diff.get('removed')} changed={len(diff.get('changed') or [])}",
+                        border_style="yellow",
+                    )
+                )
+            else:
+                console.print("[green]No drift vs baseline.[/green]")
+        except Exception as e:
+            console.print(f"[yellow]Baseline compare failed: {e}[/yellow]")
+
+    if save_baseline:
+        snap = snapshot_tools(tools, base or mcp_stdio or "-", notes=notes, transport_info=transport_meta)
+        path = _save_bl(save_baseline, snap)
+        console.print(f"[bold green]Baseline saved:[/bold green] {path}")
+
     if findings:
         console.print(
             Panel(f"[bold red]{len(findings)} risk/poisoning finding(s) detected[/bold red]", border_style="red")
@@ -420,6 +458,7 @@ def enum_cmd(
             "tools": [t.to_dict() for t in tools],
             "findings": [f.to_dict() for f in findings],
             "notes": notes,
+            "transport_info": transport_meta,
         }
         out = Path(output)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -454,10 +493,22 @@ def scan_cmd(
     header: list[str] = typer.Option(
         [], "--header", help="Extra header Key:Value (repeatable). Auth headers are redacted in reports."
     ),
+    profile: str = typer.Option(
+        "safe",
+        "--profile",
+        help="Scan profile: safe (default, destructive skipped) | active (full suite).",
+    ),
+    save_history: bool = typer.Option(
+        True, "--save-history/--no-save-history", help="Append JSON report to local scan history."
+    ),
 ):
     """Scan a target agent for MCP/tool-abuse vulnerabilities (safe mode by default)."""
     _print_banner()
     base = target.rstrip("/")
+    if profile not in ("safe", "active"):
+        console.print("[red]--profile must be safe or active[/red]")
+        raise typer.Exit(code=2)
+    active = active or profile == "active"
     headers: dict[str, str] = {}
     for h in header:
         if ":" in h:
@@ -497,11 +548,174 @@ def scan_cmd(
     if export_json:
         json_path = write_json_report(report, export_json)
         console.print(f"[bold green]JSON findings saved:[/bold green] {json_path}")
+    if save_history:
+        try:
+            hpath = _append_history(report, export_json)
+            console.print(f"[dim]History entry:[/dim] {hpath}")
+        except Exception as e:
+            console.print(f"[dim]History skip: {e}[/dim]")
     svg_path = _save_svg_if_requested(export_svg)
     if svg_path:
         console.print(f"[bold green]Terminal SVG exported:[/bold green] {svg_path}")
     if not active:
-        console.print("[dim]Tip: re-run with --active for full destructive suite (authorized targets only).[/dim]")
+        console.print("[dim]Tip: re-run with --active (or --profile active) for full destructive suite.[/dim]")
+
+
+def _history_dir() -> Path:
+    return Path.home() / ".mcpwn" / "history"
+
+
+def _append_history(report: ScanReport, export_json: str | None = None) -> Path:
+    from .core.reporter import write_json_report
+
+    hdir = _history_dir()
+    hdir.mkdir(parents=True, exist_ok=True)
+    stamp = report.started_at.replace(":", "").replace("+", "_")
+    safe_target = "".join(c if c.isalnum() or c in "-_." else "_" for c in report.target)[:40]
+    path = hdir / f"{stamp}_{safe_target}.json"
+    write_json_report(report, path)
+    return path
+
+
+@app.command("history")
+def history_cmd(
+    serve: bool = typer.Option(False, "--serve", help="Serve a simple HTML index of past scans on 127.0.0.1:8766."),
+    limit: int = typer.Option(20, "--limit", help="Max entries to list."),
+):
+    """List (or serve) local scan history under ~/.mcpwn/history."""
+    hdir = _history_dir()
+    files = sorted(hdir.glob("*.json"), reverse=True) if hdir.exists() else []
+    if not files:
+        console.print(
+            "[yellow]No scan history yet. Run: python -m mcpwn.cli scan --target ... --export-json x.json[/yellow]"
+        )
+        return
+    table = Table(title=f"Scan history ({hdir})", box=box.HEAVY_HEAD)
+    table.add_column("When")
+    table.add_column("Target")
+    table.add_column("Mode")
+    table.add_column("Confirmed")
+    table.add_column("Risk")
+    table.add_column("File")
+    for fp in files[:limit]:
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+            s = data.get("summary") or {}
+            table.add_row(
+                str(data.get("started_at", "?"))[:19],
+                str(data.get("target", "?"))[:40],
+                str(data.get("mode", "?")),
+                str(s.get("confirmed", "?")),
+                str(s.get("risk_score", "?")),
+                fp.name,
+            )
+        except Exception:
+            table.add_row("-", "-", "-", "-", "-", fp.name)
+    console.print(table)
+    if serve:
+        _serve_history(hdir, files)
+
+
+def _serve_history(hdir: Path, files: list[Path]) -> None:
+    import html as html_mod
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    rows = []
+    for fp in files:
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        s = data.get("summary") or {}
+        rows.append(
+            "<tr>"
+            f"<td>{html_mod.escape(str(data.get('started_at', ''))[:19])}</td>"
+            f"<td>{html_mod.escape(str(data.get('target', '')))}</td>"
+            f"<td>{html_mod.escape(str(data.get('mode', '')))}</td>"
+            f"<td>{s.get('confirmed', 0)}</td>"
+            f"<td>{s.get('risk_score', 0)}</td>"
+            f"<td><a href='/{html_mod.escape(fp.name)}'>{html_mod.escape(fp.name)}</a></td>"
+            "</tr>"
+        )
+    index = (
+        "<!doctype html><meta charset='utf-8'><title>MCPwn history</title>"
+        "<body style='font-family:ui-monospace,monospace;background:#0d1117;color:#c9d1d9;padding:2rem'>"
+        "<h1>MCPwn scan history</h1><table border=1 cellpadding=6>"
+        "<tr><th>When</th><th>Target</th><th>Mode</th><th>Confirmed</th><th>Risk</th><th>Report</th></tr>"
+        + "".join(rows)
+        + "</table></body>"
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            path = self.path.split("?", 1)[0]
+            if path in ("/", "/index.html"):
+                body = index.encode("utf-8")
+                ctype = "text/html; charset=utf-8"
+            else:
+                name = path.lstrip("/")
+                fp = hdir / name
+                if not fp.is_file() or fp.parent.resolve() != hdir.resolve():
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                body = fp.read_bytes()
+                ctype = "application/json" if name.endswith(".json") else "text/html"
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt, *args):
+            return
+
+    console.print("[bold]Serving history at http://127.0.0.1:8766  (Ctrl+C to stop)[/bold]")
+    ThreadingHTTPServer(("127.0.0.1", 8766), Handler).serve_forever()
+
+
+@app.command("baseline")
+def baseline_cmd(
+    old: str = typer.Argument(..., help="Old baseline JSON"),
+    new: str = typer.Argument(..., help="New baseline JSON"),
+    output: str | None = typer.Option(None, "--output", help="Optional findings JSON path."),
+):
+    """Diff two tool-description baselines (rug-pull / drift detection)."""
+    from .core.baseline import diff_files, findings_from_diff
+
+    _print_banner()
+    try:
+        diff = diff_files(old, new)
+    except Exception as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(code=1) from None
+    console.print(
+        Panel(
+            f"added={diff.get('added')}\nremoved={diff.get('removed')}\n"
+            f"changed={len(diff.get('changed') or [])}\npoisoning_new={diff.get('poisoning_new')}",
+            title="Baseline drift",
+            border_style="yellow" if diff.get("drift") else "green",
+        )
+    )
+    for item in diff.get("changed") or []:
+        console.print(f"- {item['name']}: {', '.join(item.get('reasons') or [])}")
+    findings = findings_from_diff(diff, str(diff.get("target") or ""))
+    if output and findings:
+        from .core.models import ScanReport, utc_now
+        from .core.reporter import write_json_report
+
+        rep = ScanReport(
+            target=str(diff.get("target") or "baseline"),
+            mode="baseline-diff",
+            started_at=utc_now(),
+            finished_at=utc_now(),
+            findings=findings,
+            notes=["Tool-description baseline comparison."],
+        )
+        write_json_report(rep, output)
+        console.print(f"[green]Findings JSON: {output}[/green]")
+    elif not diff.get("drift"):
+        console.print("[green]No drift.[/green]")
 
 
 @app.command("lab-compare")
@@ -621,6 +835,8 @@ def lab_compare(
                 expected_secure_behavior=f.expected_secure_behavior,
                 actual_behavior=f.actual_behavior,
                 signals=f.signals,
+                repro_steps=list(f.repro_steps or []),
+                reproducible=f.reproducible,
             )
             merged.findings.append(f2)
         merged.tools.extend(r.tools)

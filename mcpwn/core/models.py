@@ -98,6 +98,8 @@ class Finding:
     signals: list[str] = field(default_factory=list)  # which validation signals fired
     sensitive_redacted: bool = False
     authorized_test: bool = True  # caller asserted authorization
+    # Phase 6 report polish
+    repro_steps: list[str] = field(default_factory=list)  # human reproduction steps
 
     def __post_init__(self) -> None:
         self.status = canonical_status(self.status)
@@ -198,6 +200,8 @@ class ScanReport:
     authz_matrix: list[dict[str, Any]] = field(default_factory=list)
     limitations: list[str] = field(default_factory=list)
     scope: str = ""
+    # Tool → findings edges for a simple trust graph in reports
+    trust_graph: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -213,6 +217,7 @@ class ScanReport:
             "authz_matrix": self.authz_matrix,
             "notes": self.notes,
             "limitations": self.limitations,
+            "trust_graph": self.trust_graph,
             "summary": self.summary(),
         }
 

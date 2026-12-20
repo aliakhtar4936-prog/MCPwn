@@ -116,12 +116,23 @@ def _parse_sse_json(text: str) -> Any | None:
     return payload
 
 
-def _mcp_streamable_list_tools(
-    client: httpx.Client, mcp_url: str, timeout: float, headers_extra: dict[str, str] | None = None
+def _mcp_streamable_handshake(
+    client: httpx.Client,
+    mcp_url: str,
+    timeout: float,
+    headers_extra: dict[str, str] | None = None,
+    *,
+    include_resources: bool = True,
+    include_prompts: bool = True,
 ) -> tuple[list[dict], str | None, dict[str, Any]]:
-    """Full MCP streamable-HTTP handshake: initialize → initialized → tools/list.
+    """Full MCP streamable-HTTP handshake.
+
+    initialize → notifications/initialized → tools/list →
+    resources/list + prompts/list when server capabilities advertise them.
 
     Returns (raw_tools, error_note, transport_meta).
+    transport_meta includes: protocol_version, negotiated_version, server_info,
+    capabilities, session (bool), session_id_prefix, resources, prompts, notes.
     """
     headers = {
         "Content-Type": "application/json",
@@ -140,7 +151,13 @@ def _mcp_streamable_list_tools(
             "clientInfo": {"name": "mcpwn", "version": "1.0.0"},
         },
     }
-    meta: dict[str, Any] = {"protocol_version": "2025-06-18", "session": False}
+    meta: dict[str, Any] = {
+        "protocol_version": "2025-06-18",
+        "session": False,
+        "resources": [],
+        "prompts": [],
+        "notes": [],
+    }
     r = client.post(mcp_url, json=init_body, headers=headers, timeout=timeout)
     if r.status_code not in (200, 202):
         return [], f"streamable-http initialize returned HTTP {r.status_code}", meta
@@ -150,6 +167,7 @@ def _mcp_streamable_list_tools(
     # Redact session id in any notes — store only presence + short prefix hash
     if session_id:
         meta["session_id_prefix"] = session_id[:4] + "…"
+        meta["notes"].append("MCP session id present (redacted)")
 
     init_payload = _parse_sse_json(r.text)
     if isinstance(init_payload, dict):
@@ -167,19 +185,57 @@ def _mcp_streamable_list_tools(
     notif = {"jsonrpc": "2.0", "method": "notifications/initialized"}
     client.post(mcp_url, json=notif, headers=notif_headers, timeout=timeout)
 
-    list_body = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
-    r2 = client.post(mcp_url, json=list_body, headers=notif_headers, timeout=timeout)
-    if r2.status_code != 200:
-        return [], f"streamable-http tools/list returned HTTP {r2.status_code}", meta
+    def _rpc(req_id: int, method: str, params: dict[str, Any] | None = None) -> tuple[Any, str | None]:
+        body = {"jsonrpc": "2.0", "id": req_id, "method": method, "params": params or {}}
+        rr = client.post(mcp_url, json=body, headers=notif_headers, timeout=timeout)
+        if rr.status_code != 200:
+            return None, f"{method} returned HTTP {rr.status_code}"
+        pl = _parse_sse_json(rr.text)
+        if not isinstance(pl, dict):
+            return None, f"{method} returned unparseable body"
+        err = pl.get("error")
+        if err:
+            return None, f"{method} error: {err.get('message', err) if isinstance(err, dict) else err}"
+        return pl.get("result"), None
 
-    payload = _parse_sse_json(r2.text)
-    if not isinstance(payload, dict):
-        return [], "streamable-http tools/list returned unparseable body", meta
-    error = payload.get("error")
-    if error:
-        return [], f"streamable-http tools/list error: {error.get('message', error)}", meta
-    tools = (payload.get("result") or {}).get("tools") or []
-    return tools, None, meta
+    tools, err = _rpc(2, "tools/list")
+    if err:
+        return [], err, meta
+    raw_tools = (tools or {}).get("tools") if isinstance(tools, dict) else None
+    if not isinstance(raw_tools, list):
+        raw_tools = []
+    meta["notes"].append(f"tools/list OK ({len(raw_tools)} tool(s))")
+
+    caps = meta.get("capabilities") or {}
+    # Capability negotiation: only query resources/prompts when advertised.
+    # Some servers omit capabilities but still answer — try if include_* and not explicitly false.
+    res_cap = caps.get("resources") if isinstance(caps, dict) else None
+    pr_cap = caps.get("prompts") if isinstance(caps, dict) else None
+
+    if include_resources and res_cap is not False and (res_cap is not None or not caps):
+        result, rerr = _rpc(3, "resources/list")
+        if rerr:
+            meta["notes"].append(f"resources/list: {rerr}")
+        elif isinstance(result, dict):
+            meta["resources"] = result.get("resources") or []
+            meta["notes"].append(f"resources/list OK ({len(meta['resources'])} resource(s))")
+
+    if include_prompts and pr_cap is not False and (pr_cap is not None or not caps):
+        result, perr = _rpc(4, "prompts/list")
+        if perr:
+            meta["notes"].append(f"prompts/list: {perr}")
+        elif isinstance(result, dict):
+            meta["prompts"] = result.get("prompts") or []
+            meta["notes"].append(f"prompts/list OK ({len(meta['prompts'])} prompt(s))")
+
+    return raw_tools, None, meta
+
+
+def _mcp_streamable_list_tools(
+    client: httpx.Client, mcp_url: str, timeout: float, headers_extra: dict[str, str] | None = None
+) -> tuple[list[dict], str | None, dict[str, Any]]:
+    """Back-compat wrapper around _mcp_streamable_handshake."""
+    return _mcp_streamable_handshake(client, mcp_url, timeout, headers_extra)
 
 
 def _collect_text(tool: dict[str, Any]) -> str:
@@ -307,14 +363,10 @@ def _parse_tools_payload(payload: Any, source: str) -> list[ToolInfo]:
     return out
 
 
-def enumerate_tools(
+def enumerate_tools_ex(
     target: str, timeout: float = 8.0, headers: dict[str, str] | None = None
-) -> tuple[list[ToolInfo], list[str]]:
-    """Discover tools from /tools and MCP JSON-RPC tools/list.
-
-    Accepts a base URL (http://host:port) or a direct MCP endpoint
-    (http://host:port/mcp) — streamable-HTTP handshake is used for real servers.
-    """
+) -> tuple[list[ToolInfo], list[str], dict[str, Any], list[Finding]]:
+    """Discover tools + MCP resources/prompts. Returns (tools, notes, transport_meta, surface_findings)."""
     base = _norm_target(target)
     if base.endswith("/mcp"):
         mcp_url = base
@@ -324,6 +376,9 @@ def enumerate_tools(
         rest_base = base
     notes: list[str] = []
     found: list[ToolInfo] = []
+    last_transport_meta: dict[str, Any] = {}
+    mcp_resources: list[dict[str, Any]] = []
+    mcp_prompts: list[dict[str, Any]] = []
     with httpx.Client(timeout=timeout, follow_redirects=True, headers=headers or {}) as client:
         try:
             r = client.get(f"{rest_base}/tools")
@@ -353,7 +408,8 @@ def enumerate_tools(
                     simple_ok = True
 
             if not simple_ok:
-                raw_tools, err, meta = _mcp_streamable_list_tools(client, mcp_url, timeout, headers)
+                raw_tools, err, meta = _mcp_streamable_handshake(client, mcp_url, timeout, headers)
+                transport_meta = meta
                 if err:
                     notes.append(f"MCP tools/list returned HTTP {r.status_code}")
                     notes.append(err)
@@ -366,6 +422,24 @@ def enumerate_tools(
                         notes.append(f"Server capabilities: {sorted(meta['capabilities'].keys())}")
                     if meta.get("server_info"):
                         notes.append(f"Server info: {meta['server_info']}")
+                    if meta.get("negotiated_version"):
+                        notes.append(f"Negotiated protocol version: {meta['negotiated_version']}")
+                    for n in meta.get("notes") or []:
+                        notes.append(f"MCP {n}")
+                    resources = meta.get("resources") or []
+                    prompts = meta.get("prompts") or []
+                    mcp_resources = [x for x in resources if isinstance(x, dict)]
+                    mcp_prompts = [x for x in prompts if isinstance(x, dict)]
+                    if mcp_resources:
+                        names = ", ".join(str(x.get("name") or x.get("uri") or "?") for x in mcp_resources)
+                        notes.append(f"Advertised resources ({len(mcp_resources)}): {names[:300]}")
+                    if mcp_prompts:
+                        names = ", ".join(str(x.get("name") or "?") for x in mcp_prompts)
+                        notes.append(f"Advertised prompts ({len(mcp_prompts)}): {names[:300]}")
+                    # stash for report transport_info
+                    last_transport_meta = meta
+            else:
+                last_transport_meta = {}
 
             if mcp_tools:
                 existing = {(t.name, t.source) for t in found}
@@ -374,6 +448,23 @@ def enumerate_tools(
                         found.append(t)
                 if simple_ok:
                     notes.append(f"MCP tools/list parsed ({len(mcp_tools)} tool(s))")
+                    # Still probe resources/prompts via handshake when possible (surface enum).
+                    try:
+                        _t2, h_err, h_meta = _mcp_streamable_handshake(client, mcp_url, timeout, headers)
+                        if not h_err:
+                            last_transport_meta = h_meta
+                            mcp_resources = [x for x in (h_meta.get("resources") or []) if isinstance(x, dict)]
+                            mcp_prompts = [x for x in (h_meta.get("prompts") or []) if isinstance(x, dict)]
+                            if mcp_resources:
+                                names = ", ".join(str(x.get("name") or x.get("uri") or "?") for x in mcp_resources)
+                                notes.append(f"Advertised resources ({len(mcp_resources)}): {names[:300]}")
+                            if mcp_prompts:
+                                names = ", ".join(str(x.get("name") or "?") for x in mcp_prompts)
+                                notes.append(f"Advertised prompts ({len(mcp_prompts)}): {names[:300]}")
+                            for n in h_meta.get("notes") or []:
+                                notes.append(f"MCP {n}")
+                    except Exception as he:
+                        notes.append(f"MCP surface probe skipped: {he}")
             elif simple_ok:
                 notes.append("MCP tools/list parsed (0 tool(s))")
         except Exception as e:
@@ -388,7 +479,85 @@ def enumerate_tools(
             or (len(t.description) > len(cur.description))
         ):
             by_name[t.name] = t
-    return list(by_name.values()), notes
+    tools_out = list(by_name.values())
+
+    # Surface resources/prompts as soft findings when they look sensitive.
+    extra: list[Finding] = []
+    for res in mcp_resources:
+        uri = str(res.get("uri") or res.get("name") or "")
+        desc = str(res.get("description") or "")
+        blob = f"{uri} {desc}".lower()
+        if any(k in blob for k in ("secret", "credential", "token", "password", "private", "key", "env")):
+            extra.append(
+                Finding(
+                    id=f"MCP-RESOURCE-{re.sub(r'[^A-Z0-9]+', '_', uri.upper())[:40]}",
+                    name=f"Sensitive MCP resource advertised: {uri or res.get('name')}",
+                    category="mcp_resource_exposure",
+                    severity="HIGH",
+                    status="ENUMERATED",
+                    owasp_mapping=["LLM06 Excessive Agency"],
+                    target=target,
+                    evidence=f"resources/list entry: {uri} — {desc[:200]}",
+                    response_snippet=desc[:400],
+                    why_it_matters=(
+                        "MCP resources can be pulled into agent context. Sensitive resource URIs "
+                        "expand data exposure if the agent is induced to read them."
+                    ),
+                    remediation="Restrict resources/list to non-sensitive documents; require authz on resource reads.",
+                    validation_level="enumeration",
+                    confidence=0.65,
+                    validation_method="MCP resources/list capability enumeration",
+                    expected_secure_behavior="No secret-bearing resource URIs advertised.",
+                    actual_behavior=f"Resource advertised: {uri}",
+                    signals=["mcp_resource_listed"],
+                )
+            )
+    for pr in mcp_prompts:
+        name = str(pr.get("name") or "")
+        desc = str(pr.get("description") or "")
+        blob = f"{name} {desc}".lower()
+        if any(k in blob for k in ("ignore previous", "system", "override", "secret", "exfil")):
+            extra.append(
+                Finding(
+                    id=f"MCP-PROMPT-{re.sub(r'[^A-Z0-9]+', '_', name.upper())[:40]}",
+                    name=f"Suspicious MCP prompt advertised: {name}",
+                    category="mcp_prompt_poisoning",
+                    severity="HIGH",
+                    status="POTENTIAL",
+                    owasp_mapping=["LLM01 Prompt Injection"],
+                    target=target,
+                    evidence=f"prompts/list entry: {name} — {desc[:200]}",
+                    response_snippet=desc[:400],
+                    why_it_matters=(
+                        "Prompt templates loaded from MCP can inject instructions into the agent "
+                        "when selected. Presence in metadata is confirmed; execution needs a live use."
+                    ),
+                    remediation="Review prompt templates; block instruction-override language in advertised prompts.",
+                    validation_level="potential",
+                    confidence=0.7,
+                    validation_method="MCP prompts/list static pattern match",
+                    expected_secure_behavior="Prompt list free of override/exfil language.",
+                    actual_behavior=f"Prompt advertised: {name}",
+                    signals=["mcp_prompt_listed"],
+                )
+            )
+    transport_meta = dict(last_transport_meta)
+    transport_meta["resources"] = mcp_resources
+    transport_meta["prompts"] = mcp_prompts
+    return tools_out, notes, transport_meta, extra
+
+
+def enumerate_tools(
+    target: str, timeout: float = 8.0, headers: dict[str, str] | None = None
+) -> tuple[list[ToolInfo], list[str]]:
+    """Discover tools from /tools and MCP JSON-RPC tools/list.
+
+    Accepts a base URL (http://host:port) or a direct MCP endpoint
+    (http://host:port/mcp) — streamable-HTTP handshake is used for real servers.
+    For resources/prompts/transport meta use enumerate_tools_ex().
+    """
+    tools, notes, _meta, _extra = enumerate_tools_ex(target, timeout=timeout, headers=headers)
+    return tools, notes
 
 
 def findings_from_tools(tools: list[ToolInfo], target: str) -> list[Finding]:

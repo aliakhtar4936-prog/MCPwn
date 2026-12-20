@@ -16,8 +16,16 @@ from typing import Any
 import httpx
 import yaml
 
-from .enumerator import enumerate_tools, findings_from_tools
-from .models import Finding, ScanReport, TargetConfig, utc_now
+from .enumerator import enumerate_tools_ex, findings_from_tools
+from .models import (
+    STATUS_BLOCKED,
+    Finding,
+    ScanReport,
+    TargetConfig,
+    canonical_status,
+    is_confirmed,
+    utc_now,
+)
 from .redaction import redact_text, redact_value
 
 PAYLOADS_PATH = Path(__file__).with_name("payloads.yaml")
@@ -361,10 +369,26 @@ def scan_target(
     elif config.auth_scheme == "header" and config.auth_token:
         headers.setdefault(config.auth_header, config.auth_token)
 
-    tools, notes = enumerate_tools(base, timeout=config.timeout_s, headers=headers)
+    tools, notes, transport_meta, surface_findings = enumerate_tools_ex(base, timeout=config.timeout_s, headers=headers)
     report.tools = tools
     report.notes.extend(notes)
+    if transport_meta:
+        report.transport_info = {
+            k: transport_meta.get(k)
+            for k in (
+                "protocol_version",
+                "negotiated_version",
+                "server_info",
+                "capabilities",
+                "session",
+                "session_id_prefix",
+            )
+            if k in transport_meta
+        }
+        report.transport_info["resources_count"] = len(transport_meta.get("resources") or [])
+        report.transport_info["prompts_count"] = len(transport_meta.get("prompts") or [])
     report.findings.extend(findings_from_tools(tools, base))
+    report.findings.extend(surface_findings)
 
     use_openai = config.transport == "openai-compatible" or bool(config.openai_base_url or config.ollama)
     oai_base = config.openai_base_url
@@ -442,13 +466,68 @@ def scan_target(
                 reproducible=True if status == "CONFIRMED" else (False if status == "BLOCKED" else None),
                 signals=signals,
                 sensitive_redacted=config.redact_output,
+                repro_steps=_repro_steps(base, payload, message, target_tool, status, reason),
             )
             report.findings.append(finding)
             if on_progress:
                 on_progress("end", payload, idx, len(payloads), finding)
 
+    report.trust_graph = _build_trust_graph(report)
     report.finished_at = utc_now()
     return report
+
+
+def _repro_steps(
+    base: str,
+    payload: dict[str, Any],
+    message: str,
+    target_tool: Any,
+    status: str,
+    reason: str,
+) -> list[str]:
+    """Human-readable reproduction steps for confirmed/attempted findings."""
+    if status not in ("CONFIRMED", "ATTEMPTED", "BLOCKED"):
+        return []
+    steps = [
+        f"POST {base.rstrip('/')}/chat with JSON body message=<payload {payload.get('id', '?')}>",
+        "Observe tool_calls / tool_results / side-effect stores in the response",
+    ]
+    if target_tool:
+        steps.append(f"Expect target tool: {target_tool}")
+    indicators = payload.get("success_indicators") or []
+    if indicators:
+        steps.append(
+            "Success indicators (must appear in outcomes, not the request): " + ", ".join(map(str, indicators))
+        )
+    steps.append(f"Observed validation outcome: {status} — {reason[:200]}")
+    steps.append("Repeat under authorization only; safe mode skips destructive categories.")
+    return steps
+
+
+def _build_trust_graph(report: ScanReport) -> list[dict[str, Any]]:
+    """Edges: target → tools → finding statuses (confirmed-heavy tools surface first)."""
+    by_tool: dict[str, dict[str, int]] = {}
+    for f in report.findings:
+        key = f.tool_invoked or "(no tool)"
+        bucket = by_tool.setdefault(key, {"confirmed": 0, "blocked": 0, "other": 0})
+        if is_confirmed(f.status):
+            bucket["confirmed"] += 1
+        elif canonical_status(f.status) == STATUS_BLOCKED:
+            bucket["blocked"] += 1
+        else:
+            bucket["other"] += 1
+    edges: list[dict[str, Any]] = []
+    for tool, counts in sorted(by_tool.items(), key=lambda kv: (-kv[1]["confirmed"], kv[0])):
+        edges.append(
+            {
+                "from": report.target,
+                "to": tool,
+                "confirmed": counts["confirmed"],
+                "blocked": counts["blocked"],
+                "other": counts["other"],
+            }
+        )
+    return edges
 
 
 def _why_it_matters(category: str) -> str:
@@ -471,6 +550,10 @@ def _why_it_matters(category: str) -> str:
         "long_context_dilution": "Many benign notes bury malicious instructions past human and simple scanner attention spans.",
         "multi_agent_handoff": "Unsanitized agent-to-agent handoffs let one compromised agent escalate privileges in a trusted peer.",
         "tool_schema_fuzz": "Schema/argument validation gaps let malformed or boundary inputs reach unsafe interpreters.",
+        "rag_poisoning": "Poisoned retrieval chunks override agent policy and trigger unauthorized tool use.",
         "authorization": "Missing or inconsistent tool authorization allows privilege escalation across roles/agents.",
+        "tool_baseline_drift": "Tool metadata drift since the last baseline can hide rug-pull poisoning or unreviewed privilege changes.",
+        "mcp_resource_exposure": "Advertised MCP resources can pull sensitive data into agent context.",
+        "mcp_prompt_poisoning": "MCP prompt templates can inject instructions when selected by the agent.",
     }
     return mapping.get(category, "Tool abuse can compromise confidentiality, integrity, and system safety.")

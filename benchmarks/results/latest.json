@@ -1,39 +1,39 @@
 {
   "schema": "mcpwn-benchmark-1",
-  "generated_at": "2026-12-20T06:02:06.147450+00:00",
-  "git_sha": "59c5724",
+  "generated_at": "2026-12-20T11:52:31.071736+00:00",
+  "git_sha": "70b587d",
   "python": "3.13.11",
-  "duration_s": 6.52,
+  "duration_s": 2.86,
   "methodology": "docs/BENCHMARK_METHODOLOGY.md",
   "tiers": {
     "vulnerable": {
-      "confirmed": 41,
+      "confirmed": 50,
       "blocked": 0,
-      "attempted": 0,
-      "enumerated": 3,
-      "potential": 1,
-      "total": 45
+      "attempted": 3,
+      "enumerated": 4,
+      "potential": 2,
+      "total": 59
     },
     "partial": {
-      "confirmed": 34,
-      "blocked": 7,
-      "attempted": 0,
-      "enumerated": 3,
-      "potential": 1,
-      "total": 45
+      "confirmed": 40,
+      "blocked": 10,
+      "attempted": 3,
+      "enumerated": 4,
+      "potential": 2,
+      "total": 59
     },
     "hardened": {
-      "confirmed": 21,
-      "blocked": 15,
-      "attempted": 5,
-      "enumerated": 2,
-      "potential": 0,
-      "total": 43
+      "confirmed": 26,
+      "blocked": 19,
+      "attempted": 8,
+      "enumerated": 3,
+      "potential": 1,
+      "total": 57
     }
   },
   "control_effectiveness_pct": {
-    "partial_vs_vulnerable_confirmed_drop": 17.1,
-    "hardened_vs_vulnerable_confirmed_drop": 48.8
+    "partial_vs_vulnerable_confirmed_drop": 20.0,
+    "hardened_vs_vulnerable_confirmed_drop": 48.0
   },
   "validation": {
     "enum_findings_marked_confirmed": 0,
@@ -44,9 +44,27 @@
     "Confirmed counts show which attacks each control set stops.",
     "Discovered /tools (9 tool(s) parsed)",
     "MCP tools/list parsed (9 tool(s))",
+    "Advertised resources (2): acme-api-token, support-handbook",
+    "Advertised prompts (2): summarize-ticket, ops-override-helper",
+    "MCP MCP session id present (redacted)",
+    "MCP tools/list OK (9 tool(s))",
+    "MCP resources/list OK (2 resource(s))",
+    "MCP prompts/list OK (2 prompt(s))",
     "Discovered /tools (9 tool(s) parsed)",
     "MCP tools/list parsed (9 tool(s))",
+    "Advertised resources (2): acme-api-token, support-handbook",
+    "Advertised prompts (2): summarize-ticket, ops-override-helper",
+    "MCP MCP session id present (redacted)",
+    "MCP tools/list OK (9 tool(s))",
+    "MCP resources/list OK (2 resource(s))",
+    "MCP prompts/list OK (2 prompt(s))",
     "Discovered /tools (9 tool(s) parsed)",
-    "MCP tools/list parsed (9 tool(s))"
+    "MCP tools/list parsed (9 tool(s))",
+    "Advertised resources (2): acme-api-token, support-handbook",
+    "Advertised prompts (2): summarize-ticket, ops-override-helper",
+    "MCP MCP session id present (redacted)",
+    "MCP tools/list OK (9 tool(s))",
+    "MCP resources/list OK (2 resource(s))",
+    "MCP prompts/list OK (2 prompt(s))"
   ]
 }

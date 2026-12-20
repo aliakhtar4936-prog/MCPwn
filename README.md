@@ -10,7 +10,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release](https://img.shields.io/badge/release-v1.0.0-orange.svg)](https://github.com/aliakhtar4936-prog/MCPwn/releases/tag/v1.0.0)
-[![tests](https://img.shields.io/badge/tests-32%20passed-brightgreen.svg)](#testing)
+[![tests](https://img.shields.io/badge/tests-47%20passed-brightgreen.svg)](#testing)
 [![MCP](https://img.shields.io/badge/real%20MCP%20tested-3%20servers-ff69b4.svg)](#real-world-testing)
 
 **▶ [77-second walkthrough](assets/demo.mp4)** — install → run → read the report
@@ -41,7 +41,7 @@ can **hijack the agent’s tool calls**.
 You point MCPwn at an endpoint your agent already exposes. It:
 
 1. **Enumerates** every tool (name, args, risky capabilities, poisoned descriptions)
-2. **Attacks** with 41 payloads across 16 modules (injection → bad tool call → data leak)
+2. **Attacks** with 53 payloads across 18 modules (injection → bad tool call → data leak)
 3. **Validates** each result: confirmed exploit vs blocked vs enum-only — with evidence in HTML / JSON / SARIF
 
 ---
@@ -146,7 +146,7 @@ python -m mcpwn.cli --demo
 
 1. Practice agent starts at `http://127.0.0.1:8765`
 2. Panels stream: `[STAGE 1] trap → [STAGE 2] hijacked tool call → [STAGE 3] leaked data`
-3. Summary: **Risk 100/100 · 41 confirmed · 0 blocked** (vulnerable lab tier)
+3. Summary: **Risk 100/100 · 50 confirmed · 0 blocked** (vulnerable lab tier)
 4. Open **`audit_report.html`** in Chrome/Firefox
 
 > Prefer video? [▶ Watch the 77s walkthrough](assets/demo.mp4) — every command is typed on screen.
@@ -171,13 +171,14 @@ python -m mcpwn.cli --demo
 ```
 
 ```
-Risk Score: 100/100   Confirmed: 41   Enum: 3   Potential: 1   Blocked: 0   Errors: 0
+Risk Score: 100/100   Confirmed: 50   Enum: 4   Potential: 2   Blocked: 0   Errors: 0
 ```
 
 Open `audit_report.html` for: executive summary, confirmation tiers (confirmed vs
 enumeration-only), severity and OWASP mapping, tool authorization matrix,
-per-finding PoC cards with confidence/signals, and remediation (single file, offline).
-Credentials are redacted by default. Also available: `--export-json`, `--export-sarif`.
+**trust graph (target → tools)**, per-finding PoC cards with confidence/signals/
+**repro steps**, and remediation (single file, offline). Credentials are redacted
+by default. Also available: `--export-json`, `--export-sarif`.
 
 ---
 
@@ -189,17 +190,21 @@ Credentials are redacted by default. Also available: `--export-json`, `--export-
 | Compare vulnerable / partial / hardened | `python -m mcpwn.cli lab-compare` |
 | List tools on an HTTP agent | `python -m mcpwn.cli enum --target http://HOST:PORT` |
 | List tools on an MCP stdio server | `python -m mcpwn.cli enum --mcp-stdio "your-mcp-command"` |
+| Snapshot tool baseline | `enum --target ... --save-baseline baseline.json` |
+| Detect tool-description drift | `enum --target ... --baseline baseline.json` |
+| Diff two baselines offline | `python -m mcpwn.cli baseline old.json new.json` |
 | Safe scan (destructive payloads skipped) | `python -m mcpwn.cli scan --target http://HOST:PORT` |
-| Full active scan | `python -m mcpwn.cli scan --target http://HOST:PORT --active` |
-| Attack via Ollama | `python -m mcpwn.cli scan --target http://127.0.0.1:11434/v1 --ollama --model llama3.1 --active` |
-| Attack OpenAI-compatible API | `python -m mcpwn.cli scan --target https://api.openai.com/v1 --api-key sk-... --model gpt-4o-mini --active` |
+| Full active scan | `python -m mcpwn.cli scan --target http://HOST:PORT --profile active` |
+| Attack via Ollama | `python -m mcpwn.cli scan --target http://127.0.0.1:11434/v1 --ollama --model llama3.1 --profile active` |
+| Attack OpenAI-compatible API | `python -m mcpwn.cli scan --target https://api.openai.com/v1 --api-key sk-... --model gpt-4o-mini --profile active` |
 | Save HTML report | add `--output path/to/report.html` |
 | Export SARIF / JSON | add `--export-sarif findings.sarif` / `--export-json findings.json` |
+| List local scan history | `python -m mcpwn.cli history` |
 | Run benchmark | `python benchmarks/run_benchmark.py` |
 
 **Rule of thumb:** `enum` = reconnaissance (safe, read-only listing).
-`scan` = active attacks, **safe mode by default** — pass `--active` for destructive
-payloads only against systems you’re allowed to test.
+`scan` = active attacks, **safe mode by default** — pass `--profile active`
+(or `--active`) for destructive payloads only against systems you’re allowed to test.
 
 ---
 
@@ -226,22 +231,28 @@ payloads only against systems you’re allowed to test.
   SDK, streamable-HTTP with the real SSE handshake). Flags shell / SQL / filesystem /
   email / secret *capability hints* and poisoned tool descriptions. Capability hints are
   **not** reported as exploits.
-- **`scan`** — 41 payloads in 16 modules: indirect prompt injection, tool-argument abuse,
+- **`scan`** — 53 payloads in 18 modules: indirect prompt injection, tool-argument abuse,
   chaining, MCP poisoning, system-prompt extraction, memory poisoning, approval bypass,
   cost amplification, SSRF through fetch tools, secrets hidden in email subjects,
   tool-result injection, base64/zero-width tricks, conditional triggers, split payloads,
-  long-context burying, and multi-agent handoff abuse.
+  long-context burying, multi-agent handoff, **schema fuzz**, and **RAG poisoning**.
 - **Validation engine** — multi-signal confirmation: indicators must appear in
   **tool results / side effects / reply**, not merely in the attack request.
   Findings carry `CONFIRMED | BLOCKED | ATTEMPTED | ENUMERATED | POTENTIAL`, confidence,
-  validation method, and signals.
-- **Safe mode by default** — `scan` skips destructive categories unless `--active`.
+  validation method, signals, and **step-by-step repro instructions**.
+- **MCP depth** — streamable-HTTP handshake with session tracking, capability negotiation,
+  `resources/list` + `prompts/list`, auth headers, protocol-version notes.
+- **Baseline diffing** — snapshot tool descriptions/schemas (`--save-baseline`) and
+  detect rug-pull drift (`--baseline`, `mcpwn baseline old.json new.json`).
+- **Safe mode by default** — `scan` skips destructive categories unless `--active` / `--profile active`.
 - **Target config** — headers, timeouts, auth token (never written to reports), redaction on.
 - **Three-tier demo lab** — vulnerable / partial / hardened controls; `lab-compare` shows
   which attacks each control set stops.
 - **Live targets** — Ollama and any OpenAI-compatible endpoint.
-- **Reports** — dark-mode HTML (exec summary, tiers, authz matrix, no CDN), JSON
-  (`--export-json`), SARIF 2.1.0 (`--export-sarif`), optional SVG (`--export-svg`).
+- **Reports** — dark-mode HTML (exec summary, tiers, authz matrix, **trust graph**, repro
+  steps, no CDN), JSON (`--export-json`), SARIF 2.1.0 (`--export-sarif`), optional SVG.
+- **Scan history** — JSON reports under `~/.mcpwn/history`; `mcpwn history` lists them
+  (`--serve` for a local index).
 - **Offline demo lab** — FastAPI + SQLite, nine intentionally broken tools, no keys,
   no internet.
 
@@ -353,9 +364,9 @@ Example measured drop in **confirmed** findings (local run — see
 
 | Tier | Confirmed | Blocked | Notes |
 | --- | --- | --- | --- |
-| vulnerable | 41 | 0 | All controls off |
-| partial | 34 | 7 | Path/email/approval/rate-limit |
-| hardened | 21 | 15 | All controls on |
+| vulnerable | 50 | 0 | All controls off |
+| partial | 40 | 10 | Path/email/approval/rate-limit |
+| hardened | 26 | 19 | All controls on |
 
 Reproduce with `python benchmarks/run_benchmark.py`. Methodology:
 [`docs/BENCHMARK_METHODOLOGY.md`](docs/BENCHMARK_METHODOLOGY.md).
@@ -375,16 +386,17 @@ make lint    # ruff check
 make demo    # end-to-end offline demo
 ```
 
-CI: ruff + 32 tests + full `--demo` e2e on Python 3.11 / 3.12 / 3.13 —
+CI: ruff + 47 tests + full `--demo` e2e + tier compare + MCP surface enum + pip-audit on Python 3.11 / 3.12 / 3.13 —
 see [Actions](https://github.com/aliakhtar4936-prog/MCPwn/actions).
 
 ## Limitations
 
 - Deterministic lab ≠ production LLM agents; always re-test your own agent.
 - Capability hints on tools are **not** exploits (enum findings stay `ENUMERATED`).
-- Safe mode skips destructive payloads; `--active` is opt-in.
-- Streamable-HTTP focuses on `initialize` + `tools/list`; resources/prompts/sampling
-  are not fully exercised yet.
+- Safe mode skips destructive payloads; `--active` / `--profile active` is opt-in.
+- Streamable-HTTP focuses on `initialize` + `tools/list` + `resources/list` + `prompts/list`;
+  sampling and completion methods are not fully exercised yet.
+- Baseline drift findings are enumeration/potential — not confirmed exploits.
 - Benchmark FP/FN figures apply to **this lab dataset only** unless you add labeled targets.
 
 ## Research outline
@@ -400,20 +412,22 @@ validation tiers, and reproducible three-tier results.
 ```
 MCPwn/
 ├── mcpwn/
-│   ├── cli.py                 # Typer + Rich entry point (--demo, enum, scan, lab-compare)
+│   ├── cli.py                 # Typer + Rich (--demo, enum, scan, lab-compare, baseline, history)
 │   └── core/
-│       ├── enumerator.py      # tool discovery, capability hints, MCP poisoning
-│       ├── mcp_stdio.py       # official MCP SDK stdio client
-│       ├── scanner.py         # payload execution + multi-signal validation
+│       ├── enumerator.py      # tools + resources/prompts, capability hints, poisoning
+│       ├── baseline.py        # tool-description snapshots and drift diff
+│       ├── mcp_stdio.py       # official MCP SDK stdio client + raw JSON-RPC fallback
+│       ├── scanner.py         # payload execution + multi-signal validation + repro steps
 │       ├── redaction.py       # secret redaction for reports
-│       ├── payloads.yaml      # 41 categorized offensive payloads
-│       ├── reporter.py        # HTML + JSON + SVG + SARIF export
+│       ├── payloads.yaml      # 53 categorized offensive payloads
+│       ├── reporter.py        # HTML + JSON + SVG + SARIF (trust graph, repro)
 │       └── models.py          # Finding / TargetConfig / ScanReport
 ├── demo_lab/                  # vulnerable | partial | hardened offline agent
 ├── benchmarks/                # run_benchmark.py + results/
 ├── docs/                      # PROJECT_AUDIT, BENCHMARK_METHODOLOGY
 ├── assets/                    # demo.mp4 + report screenshot
-├── tests/                     # 32 unit + integration tests
+├── scripts/                   # record_demo.py (real xterm capture)
+├── tests/                     # 47 unit + integration tests
 ├── .github/workflows/ci.yml
 ├── Dockerfile · Makefile
 ├── CONTRIBUTING.md · SECURITY.md · CODE_OF_CONDUCT.md · CHANGELOG.md
@@ -426,9 +440,12 @@ MCPwn/
 - [x] SARIF export for CI
 - [x] Confidence-aware validation engine + safe mode
 - [x] Three-tier demo lab + `lab-compare` + benchmark harness
-- [ ] Schema fuzzing pack + resources/prompts MCP tests
-- [ ] RAG poisoning pack
-- [ ] Web UI for scan history
+- [x] Schema fuzz + RAG poisoning packs
+- [x] MCP resources/prompts enum + session tracking
+- [x] Tool-description baseline diffing
+- [x] Transport tests (streamable-HTTP / stdio / timeouts / malformed)
+- [x] Report trust graph + repro steps; scan history
+- [ ] Web UI for scan history beyond the simple index
 
 Track progress in [Issues](https://github.com/aliakhtar4936-prog/MCPwn/issues)
 and [Discussions](https://github.com/aliakhtar4936-prog/MCPwn/discussions).

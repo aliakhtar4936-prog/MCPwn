@@ -23,8 +23,12 @@ jobs:
           pip install -r requirements.txt
           pip install -e .
           pip install ruff
+      - name: Dependency audit (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit --strict --progress-bars off || pip-audit --progress-bars off
       - name: Lint (ruff)
-        run: ruff check mcpwn demo_lab tests
+        run: ruff check mcpwn demo_lab tests scripts benchmarks
       - name: Unit tests
         run: pytest -q
       - name: End-to-end demo
@@ -36,6 +40,8 @@ jobs:
           test -s /tmp/findings.sarif
           test -s /tmp/findings.json
           grep -q "FLAG{MCPWN_PATH_TRAVERSAL_SUCCESS_2027}" /tmp/audit_report.html
+          grep -q "How to reproduce" /tmp/audit_report.html
+          grep -q "Trust graph" /tmp/audit_report.html
           python -c "import json; d=json.load(open('/tmp/findings.sarif')); assert d['version']=='2.1.0'; assert d['runs'][0]['results']"
           python - <<'PY'
           import json
@@ -46,10 +52,16 @@ jobs:
           # Enum-only findings must never be CONFIRMED
           bad=[f for f in d['findings'] if f['category']=='tool_enumeration' and f['status']=='CONFIRMED']
           assert not bad, bad
-          # Confirmed findings must carry outcome signals
+          # Confirmed findings must carry outcome signals + repro steps
           for f in d['findings']:
               if f['status']=='CONFIRMED':
                   assert f.get('signals'), f['id']
+                  assert f.get('repro_steps'), f['id']
+          # New modules present
+          cats={f['category'] for f in d['findings']}
+          assert 'tool_schema_fuzz' in cats, cats
+          assert 'rag_poisoning' in cats, cats
+          assert d.get('trust_graph'), 'trust_graph required'
           print('validation checks OK', s)
           PY
       - name: Three-tier lab compare
@@ -70,4 +82,26 @@ jobs:
           enum_fp=sum(1 for f in d['findings'] if f['category']=='tool_enumeration' and f['status']=='CONFIRMED')
           assert enum_fp==0
           print('tier separation OK', dict(c))
+          PY
+      - name: MCP surface enum against demo
+        run: |
+          python - <<'PY'
+          import os, subprocess, sys, time, httpx
+          env=os.environ.copy(); env['MCPWN_DEMO_PORT']='8799'
+          p=subprocess.Popen([sys.executable,'-m','uvicorn','demo_lab.vuln_agent:app','--host','127.0.0.1','--port','8799','--log-level','warning'], env=env)
+          try:
+              for _ in range(50):
+                  try:
+                      if httpx.get('http://127.0.0.1:8799/health', timeout=1).status_code==200: break
+                  except Exception: time.sleep(0.2)
+              from mcpwn.core.enumerator import enumerate_tools_ex
+              tools, notes, meta, extra = enumerate_tools_ex('http://127.0.0.1:8799', timeout=5)
+              assert len(tools) >= 8, len(tools)
+              assert meta.get('session') is True, meta
+              assert len(meta.get('resources') or []) >= 1, meta
+              assert len(meta.get('prompts') or []) >= 1, meta
+              assert any('mcp_resource' in f.category for f in extra) or any('resource' in n.lower() for n in notes)
+              print('MCP surface OK', len(tools), 'tools', len(meta.get('resources') or []), 'resources')
+          finally:
+              p.terminate(); p.wait(timeout=5)
           PY

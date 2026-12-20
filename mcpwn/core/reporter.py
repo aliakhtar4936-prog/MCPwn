@@ -96,8 +96,12 @@ def render_html_report(report: ScanReport) -> str:
       <div><div class="label">Tool Invoked</div><div><code>{html.escape(f.tool_invoked or "-")}</code></div></div>
       <div><div class="label">Validation</div><div class="small">{html.escape(f.validation_method or "-")}</div></div>
       <div><div class="label">Signals</div><div class="small">{html.escape(", ".join(f.signals) or "-")}</div></div>
-      <div><div class="label">Expected secure behavior</div><div class="small">{html.escape(f.expected_secure_behavior or "-")}</div></div>
-      <div><div class="label">Actual observed behavior</div><div class="small">{html.escape(f.actual_behavior or "-")}</div></div>
+      <div><div class="label">Expected secure behavior</div><div class="small">{
+            html.escape(f.expected_secure_behavior or "-")
+        }</div></div>
+      <div><div class="label">Actual observed behavior</div><div class="small">{
+            html.escape(f.actual_behavior or "-")
+        }</div></div>
     </div>
     <div class="label">Why it matters</div>
     <div class="text">{html.escape(f.why_it_matters)}</div>
@@ -107,6 +111,11 @@ def render_html_report(report: ScanReport) -> str:
     <pre>{_escape_pre(args)}</pre>
     <div class="label">Evidence / Tool Output (redacted)</div>
     <pre>{_escape_pre(f.evidence or f.response_snippet)}</pre>
+    <div class="label">How to reproduce</div>
+    <ol class="repro">{
+            "".join(f"<li>{html.escape(s)}</li>" for s in (f.repro_steps or []))
+            or "<li class='muted'>No step list recorded (enumeration-only or non-reproducible).</li>"
+        }</ol>
     <div class="label">Remediation</div>
     <div class="remediation">{html.escape(f.remediation)}</div>
   </div>
@@ -168,6 +177,28 @@ def render_html_report(report: ScanReport) -> str:
     limitations = (
         "".join(f"<li>{html.escape(n)}</li>" for n in report.limitations) or "<li class='muted'>None recorded.</li>"
     )
+    # Trust graph: target → tool edges weighted by confirmed findings
+    graph_rows = []
+    for edge in report.trust_graph or []:
+        conf = int(edge.get("confirmed") or 0)
+        style = "color:#ff4d5a;font-weight:700" if conf else "color:#9aa4b2"
+        graph_rows.append(
+            f"<tr><td><code>{html.escape(str(edge.get('from', report.target)))}</code></td>"
+            f"<td>→</td><td><code>{html.escape(str(edge.get('to', '?')))}</code></td>"
+            f"<td style='{style}'>{conf}</td>"
+            f"<td>{int(edge.get('blocked') or 0)}</td>"
+            f"<td>{int(edge.get('other') or 0)}</td></tr>"
+        )
+    if not graph_rows:
+        graph_rows.append(
+            "<tr><td colspan='6' class='muted'>No tool-usage edges (no payloads executed or no tool calls observed).</td></tr>"
+        )
+    trust_graph_html = (
+        "<table><tr><th>From</th><th></th><th>To (tool)</th><th>Confirmed</th><th>Blocked</th><th>Other</th></tr>"
+        + "".join(graph_rows)
+        + "</table>"
+        + "<p class='muted small'>Edges show which tools carried confirmed/blocked findings this run — a simple trust graph of the attack path.</p>"
+    )
     score = summary["risk_score"]
     score_color = "#ff4d5a" if score >= 70 else "#ff8a3d" if score >= 40 else "#f5c451" if score >= 15 else "#4dd2a5"
     scope = report.scope or "Authorized assessment of the listed target endpoint only."
@@ -228,6 +259,8 @@ def render_html_report(report: ScanReport) -> str:
     code {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }}
     .grid2 {{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }}
     .remediation {{ padding:12px; background:#0f1a14; border:1px solid #234233; border-radius:8px; }}
+    .repro {{ margin:4px 0 12px 18px; color:#c9d1d9; }}
+    .repro li {{ margin:3px 0; }}
     .footer {{ margin-top:18px; color:var(--muted); font-size:12px; }}
     @media (max-width: 900px) {{ .grid {{ grid-template-columns: repeat(2,1fr); }} .grid2 {{ grid-template-columns:1fr; }} .card summary {{ flex-direction:column; }} }}
     @media print {{ body {{ background:white; color:black; }} .hero,.section,.stat,pre {{ box-shadow:none; }} }}
@@ -316,6 +349,11 @@ def render_html_report(report: ScanReport) -> str:
         <tr><th>Role / Agent</th><th>Tool</th><th>Allowed</th><th>Enforcement</th><th>Note</th></tr>
         {authz_rows}
       </table>
+    </div>
+
+    <div class="section">
+      <h2>Trust graph (target → tools)</h2>
+      {trust_graph_html}
     </div>
 
     <div class="section">

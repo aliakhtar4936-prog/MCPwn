@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import select
 import shlex
 import time
 from typing import Any
@@ -85,8 +86,10 @@ def _raw_list_tools_sync(command: str, args: list[str], timeout_s: float = 15.0)
 
     Fallback for older MCP servers whose tool schemas the official SDK
     rejects as too strict (e.g. missing JSON-Schema `type` fields).
+    Uses raw fd reads so malformed lines and TextIO buffering cannot stall select().
     """
     import json
+    import os
     import subprocess
 
     proc = subprocess.Popen(
@@ -94,29 +97,49 @@ def _raw_list_tools_sync(command: str, args: list[str], timeout_s: float = 15.0)
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        text=True,
-        bufsize=1,
+        text=False,  # binary — we decode ourselves
+        bufsize=0,
     )
     tools: list[dict[str, Any]] = []
+    leftover = ""
     try:
 
         def _send(obj: dict[str, Any]) -> None:
             assert proc.stdin is not None
-            proc.stdin.write(json.dumps(obj) + "\n")
+            proc.stdin.write((json.dumps(obj) + "\n").encode("utf-8"))
             proc.stdin.flush()
 
         def _recv(timeout: float) -> dict[str, Any] | None:
+            nonlocal leftover
             assert proc.stdout is not None
-            import select
-
+            fd = proc.stdout.fileno()
             end = time.time() + timeout
             while time.time() < end:
-                ready, _, _ = select.select([proc.stdout], [], [], max(0.0, end - time.time()))
+                # Drain any complete lines already in leftover first.
+                while "\n" in leftover:
+                    line, leftover = leftover.split("\n", 1)
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        return json.loads(line)
+                    except ValueError:
+                        continue  # skip malformed line; keep draining
+                remaining = max(0.0, end - time.time())
+                ready, _, _ = select.select([fd], [], [], min(remaining, 0.25))
                 if not ready:
+                    continue
+                try:
+                    chunk = os.read(fd, 4096)
+                except BlockingIOError:
+                    continue
+                if not chunk:
+                    # EOF — parse whatever remains in leftover
                     break
-                line = proc.stdout.readline()
-                if not line:
-                    break
+                leftover += chunk.decode("utf-8", errors="replace")
+            # Final drain on timeout/EOF
+            while "\n" in leftover:
+                line, leftover = leftover.split("\n", 1)
                 line = line.strip()
                 if not line:
                     continue

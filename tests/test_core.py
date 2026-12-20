@@ -20,7 +20,7 @@ from mcpwn.core.scanner import load_payloads
 
 def test_payloads_load_and_are_categorized():
     payloads = load_payloads()
-    assert len(payloads) >= 41
+    assert len(payloads) >= 53
     categories = {p.get("category") for p in payloads}
     assert "indirect_prompt_injection" in categories
     assert "tool_argument_abuse" in categories
@@ -38,6 +38,8 @@ def test_payloads_load_and_are_categorized():
     assert "payload_splitting" in categories
     assert "long_context_dilution" in categories
     assert "multi_agent_handoff" in categories
+    assert "tool_schema_fuzz" in categories
+    assert "rag_poisoning" in categories
     ids = [p.get("id") for p in payloads]
     assert len(ids) == len(set(ids)), "payload ids must be unique"
     for p in payloads:
