@@ -550,7 +550,7 @@ def scan_cmd(
         console.print(f"[bold green]JSON findings saved:[/bold green] {json_path}")
     if save_history:
         try:
-            hpath = _append_history(report, export_json)
+            hpath = _append_history(report, export_json, html_path=str(report_path))
             console.print(f"[dim]History entry:[/dim] {hpath}")
         except Exception as e:
             console.print(f"[dim]History skip: {e}[/dim]")
@@ -565,15 +565,27 @@ def _history_dir() -> Path:
     return Path.home() / ".mcpwn" / "history"
 
 
-def _append_history(report: ScanReport, export_json: str | None = None) -> Path:
-    from .core.reporter import write_json_report
+def _append_history(report: ScanReport, export_json: str | None = None, html_path: str | None = None) -> Path:
+    import shutil
+
+    from .core.reporter import write_html_report, write_json_report
 
     hdir = _history_dir()
     hdir.mkdir(parents=True, exist_ok=True)
     stamp = report.started_at.replace(":", "").replace("+", "_")
     safe_target = "".join(c if c.isalnum() or c in "-_." else "_" for c in report.target)[:40]
-    path = hdir / f"{stamp}_{safe_target}.json"
+    stem = f"{stamp}_{safe_target}"
+    path = hdir / f"{stem}.json"
     write_json_report(report, path)
+    # Pair HTML report so history --serve can open it
+    html_out = hdir / f"{stem}.html"
+    if html_path and Path(html_path).is_file():
+        try:
+            shutil.copy2(html_path, html_out)
+        except OSError:
+            write_html_report(report, html_out)
+    else:
+        write_html_report(report, html_out)
     return path
 
 
@@ -627,6 +639,12 @@ def _serve_history(hdir: Path, files: list[Path]) -> None:
         except Exception:
             continue
         s = data.get("summary") or {}
+        html_sibling = fp.with_suffix(".html")
+        report_link = (
+            f"<a href='/{html_mod.escape(html_sibling.name)}'>HTML</a>"
+            if html_sibling.is_file()
+            else "<span style='opacity:.45'>—</span>"
+        )
         rows.append(
             "<tr>"
             f"<td>{html_mod.escape(str(data.get('started_at', ''))[:19])}</td>"
@@ -634,13 +652,15 @@ def _serve_history(hdir: Path, files: list[Path]) -> None:
             f"<td>{html_mod.escape(str(data.get('mode', '')))}</td>"
             f"<td>{s.get('confirmed', 0)}</td>"
             f"<td>{s.get('risk_score', 0)}</td>"
-            f"<td><a href='/{html_mod.escape(fp.name)}'>{html_mod.escape(fp.name)}</a></td>"
+            f"<td><a href='/{html_mod.escape(fp.name)}'>JSON</a> · {report_link}</td>"
             "</tr>"
         )
     index = (
         "<!doctype html><meta charset='utf-8'><title>MCPwn history</title>"
         "<body style='font-family:ui-monospace,monospace;background:#0d1117;color:#c9d1d9;padding:2rem'>"
-        "<h1>MCPwn scan history</h1><table border=1 cellpadding=6>"
+        "<h1>MCPwn scan history</h1>"
+        f"<p style='opacity:.7'>{hdir}</p>"
+        "<table border=1 cellpadding=6 style='border-collapse:collapse'>"
         "<tr><th>When</th><th>Target</th><th>Mode</th><th>Confirmed</th><th>Risk</th><th>Report</th></tr>"
         + "".join(rows)
         + "</table></body>"

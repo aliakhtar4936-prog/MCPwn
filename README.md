@@ -13,7 +13,7 @@
 [![tests](https://img.shields.io/badge/tests-47%20passed-brightgreen.svg)](#testing)
 [![MCP](https://img.shields.io/badge/real%20MCP%20tested-3%20servers-ff69b4.svg)](#real-world-testing)
 
-**▶ [77-second walkthrough](assets/demo.mp4)** — install → run → read the report
+**▶ [52-second walkthrough](assets/demo.mp4)** — install → run → read the report
 
 <img src="assets/report_screenshot.png" alt="MCPwn HTML report: risk score, findings, evidence" width="900" />
 
@@ -149,7 +149,7 @@ python -m mcpwn.cli --demo
 3. Summary: **Risk 100/100 · 50 confirmed · 0 blocked** (vulnerable lab tier)
 4. Open **`audit_report.html`** in Chrome/Firefox
 
-> Prefer video? [▶ Watch the 77s walkthrough](assets/demo.mp4) — every command is typed on screen.
+> Prefer video? [▶ Watch the 52s walkthrough](assets/demo.mp4) — every command is typed on screen.
 
 ---
 
@@ -210,7 +210,7 @@ by default. Also available: `--export-json`, `--export-sarif`.
 
 ## Demo video
 
-**[▶ Watch the walkthrough](assets/demo.mp4)** (~77s):
+**[▶ Watch the walkthrough](assets/demo.mp4)** (~52s):
 
 | Time | What you’ll see |
 | --- | --- |
@@ -251,7 +251,8 @@ by default. Also available: `--export-json`, `--export-sarif`.
 - **Live targets** — Ollama and any OpenAI-compatible endpoint.
 - **Reports** — dark-mode HTML (exec summary, tiers, authz matrix, **trust graph**, repro
   steps, no CDN), JSON (`--export-json`), SARIF 2.1.0 (`--export-sarif`), optional SVG.
-- **Scan history** — JSON reports under `~/.mcpwn/history`; `mcpwn history` lists them
+- **Scan history** — JSON + paired HTML under `~/.mcpwn/history`; `mcpwn history` lists them
+  (`--serve` opens a local index with report links)
   (`--serve` for a local index).
 - **Offline demo lab** — FastAPI + SQLite, nine intentionally broken tools, no keys,
   no internet.
@@ -444,7 +445,7 @@ MCPwn/
 - [x] MCP resources/prompts enum + session tracking
 - [x] Tool-description baseline diffing
 - [x] Transport tests (streamable-HTTP / stdio / timeouts / malformed)
-- [x] Report trust graph + repro steps; scan history
+- [x] Report trust graph + repro steps; scan history (JSON + HTML, local `--serve`)
 - [ ] Web UI for scan history beyond the simple index
 
 Track progress in [Issues](https://github.com/aliakhtar4936-prog/MCPwn/issues)

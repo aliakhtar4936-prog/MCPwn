@@ -17,3 +17,11 @@ enum_report.json
 *.svg
 !assets/*.svg
 !assets/*.png
+
+# local demo outputs
+audit_report.html
+findings.sarif
+findings.json
+lab_compare.html
+lab_compare.json
+base.json

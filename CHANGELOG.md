@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Redaction** — secrets/tokens masked in HTML/JSON/SARIF by default
 - **Three-tier lab** — `MCPWN_LAB_TIER=vulnerable|partial|hardened`; `mcpwn lab-compare`
 - **Benchmark harness** — `benchmarks/run_benchmark.py`, `docs/BENCHMARK_METHODOLOGY.md`
-- **Scan history** — `~/.mcpwn/history` + `mcpwn history` (`--serve` local index)
+- **Scan history** — `~/.mcpwn/history` (JSON + paired HTML) + `mcpwn history` (`--serve` index with report links)
 - **Transport tests** — mocked streamable-HTTP, session headers, timeouts, malformed JSON, raw stdio
 - **Audit** — `docs/PROJECT_AUDIT.md`
 - CI: pip-audit, repro/trust-graph assertions, MCP surface enum check

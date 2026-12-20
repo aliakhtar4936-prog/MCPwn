@@ -108,7 +108,6 @@ def stop_recorder(proc: subprocess.Popen) -> None:
 
 
 def encode() -> None:
-    # Shorten dead air at start/end only if needed; keep real timing otherwise.
     OUT.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         FF,
@@ -141,7 +140,18 @@ def probe() -> None:
             print(line.strip())
 
 
+def prepare_display() -> None:
+    """Disable lock screen so the capture is the real terminal, not a locker."""
+    subprocess.run(["xset", "s", "off"], env=env, capture_output=True)
+    subprocess.run(["xset", "-dpms"], env=env, capture_output=True)
+    subprocess.run(["xset", "s", "noblank"], env=env, capture_output=True)
+    for name in ("xfce4-screensaver", "xscreensaver", "light-locker"):
+        subprocess.run(["pkill", "-f", name], env=env, capture_output=True)
+    time.sleep(0.3)
+
+
 def main() -> int:
+    prepare_display()
     kill_xterm()
 
     # Fresh maximized-ish xterm, dark GitHub-like theme, mono font
@@ -169,7 +179,6 @@ def main() -> int:
         term.kill()
         return 1
 
-    # Maximize via WM
     xdo(["windowmaximize", "--sync", wid])
     wait(0.5)
     xdo(["windowraise", wid])
@@ -180,10 +189,8 @@ def main() -> int:
     wait(0.8)
 
     try:
-        # --- settle: real prompt ---
         wait(1.5)
 
-        # Clone / enter project (repo already local — show realistic setup)
         type_cmd(wid, "cd /home/kali/AgentPwn", delay=32)
         key(wid, "Return")
         wait(0.6)
@@ -192,28 +199,52 @@ def main() -> int:
         key(wid, "Return")
         wait(0.8)
 
+        # 1) Full demo — 50 confirmed, SF/RAG modules, repro + trust graph
         type_cmd(
             wid,
             "python -m mcpwn.cli --demo --output audit_report.html --export-sarif findings.sarif --export-json findings.json",
             delay=22,
         )
         key(wid, "Return")
-        # demo runtime ~8–12s + rich output
-        wait(16)
+        wait(9)
 
-        key(wid, "ctrl+c", pause=0.2)  # in case still running
-        wait(0.4)
+        key(wid, "ctrl+c", pause=0.2)
+        wait(0.3)
         type_cmd(wid, "clear", delay=30)
         key(wid, "Return")
         wait(0.5)
 
+        # 2) Three-tier lab comparison — 50 / 40 / 26 confirmed
         type_cmd(
             wid,
             "python -m mcpwn.cli lab-compare --output lab_compare.html --export-json lab_compare.json",
             delay=24,
         )
         key(wid, "Return")
-        wait(18)
+        wait(11)
+
+        type_cmd(wid, "clear", delay=30)
+        key(wid, "Return")
+        wait(0.4)
+
+        # 3) Live MCP surface enum (tools + resources + prompts) + baseline save
+        type_cmd(
+            wid,
+            "python demo_lab/vuln_agent.py &",
+            delay=28,
+        )
+        key(wid, "Return")
+        wait(1.5)
+        type_cmd(
+            wid,
+            "python -m mcpwn.cli enum --target http://127.0.0.1:8765/mcp --save-baseline base.json",
+            delay=24,
+        )
+        key(wid, "Return")
+        wait(7)
+        type_cmd(wid, "kill %1", delay=30)
+        key(wid, "Return")
+        wait(0.6)
 
         type_cmd(wid, "clear", delay=30)
         key(wid, "Return")
@@ -221,14 +252,13 @@ def main() -> int:
 
         type_cmd(
             wid,
-            "ls -la audit_report.html lab_compare.html findings.sarif findings.json",
+            "ls -la audit_report.html lab_compare.html findings.sarif findings.json base.json",
             delay=26,
         )
         key(wid, "Return")
-        wait(1.5)
+        wait(3.0)
 
-        # Final human pause on the real prompt
-        wait(2.0)
+        wait(2.5)
     finally:
         stop_recorder(rec)
 
