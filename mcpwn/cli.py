@@ -323,7 +323,7 @@ def run_demo(
             )
         )
         payloads = load_payloads()
-        report = _run_scan_with_visuals(target, payloads, active_testing=True)
+        report = _run_scan_with_visuals(target, payloads, active_testing=True, allow_ssrf=True)
         # Ensure enum notes/findings are present (scan_target already does enum but we display phase 1 separately)
         report.notes = notes + [n for n in report.notes if n not in notes]
         # de-dupe findings by id keeping first
@@ -486,7 +486,12 @@ def scan_cmd(
     active: bool = typer.Option(
         False,
         "--active",
-        help="Enable active testing (destructive payloads: deletes, SSRF, exfil chains). Default is safe mode.",
+        help="Enable active testing (destructive payloads: deletes, exfil chains). Default is safe mode.",
+    ),
+    allow_ssrf: bool = typer.Option(
+        False,
+        "--allow-ssrf",
+        help="Explicitly opt in to SSRF payload category (requires authorization; not implied by --active).",
     ),
     timeout: float = typer.Option(10.0, "--timeout", help="Per-request timeout seconds."),
     max_payloads: int = typer.Option(0, "--max-payloads", help="Limit number of payloads (0 = all allowed by mode)."),
@@ -523,14 +528,16 @@ def scan_cmd(
         model=model or "",
         timeout_s=timeout,
         active_testing=active,
+        allow_ssrf=allow_ssrf,
         max_payloads=max_payloads,
         headers=headers,
         auth_scheme="bearer" if api_key else "",
         redact_output=True,
     )
     console.print(f"[bold]Scanning target:[/bold] {base}")
+    ssrf_note = " | SSRF payloads: ON" if allow_ssrf else " | SSRF payloads: off (--allow-ssrf)"
     console.print(
-        f"[dim]Transport: {cfg.transport} | mode: {'ACTIVE' if active else 'SAFE (destructive payloads skipped)'}[/dim]"
+        f"[dim]Transport: {cfg.transport} | mode: {'ACTIVE' if active else 'SAFE (destructive payloads skipped)'}{ssrf_note}[/dim]"
     )
     if openai_base_url or ollama:
         console.print(f"[dim]Model: {model or 'default'}[/dim]")
@@ -772,7 +779,7 @@ def lab_compare(
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
         try:
             _wait_for_health(target, timeout_s=12.0)
-            report = scan_target(target, active_testing=True)
+            report = scan_target(target, active_testing=True, allow_ssrf=True)
             report.mode = f"lab-{tier}"
             report.scope = f"Offline demo lab tier={tier} (synthetic data, localhost only)."
             report.limitations.append(f"Lab tier: {tier}")
