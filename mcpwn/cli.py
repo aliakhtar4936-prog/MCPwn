@@ -21,7 +21,7 @@ from rich.text import Text
 
 from .core.enumerator import enumerate_tools, findings_from_tools
 from .core.models import SEVERITY_ORDER, ScanReport, utc_now
-from .core.reporter import export_console_svg, write_html_report
+from .core.reporter import export_console_svg, write_html_report, write_sarif_report
 from .core.scanner import load_payloads, scan_target
 
 app = typer.Typer(add_completion=False, help="MCPwn - MCP & AI Agent Offensive Security Auditor")
@@ -231,12 +231,13 @@ def main(
     demo: bool = typer.Option(False, "--demo", help="Run offline demo against built-in vulnerable agent."),
     export_svg: str | None = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
     output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path for --demo."),
+    export_sarif: str | None = typer.Option(None, "--export-sarif", help="Export SARIF 2.1.0 for CI/code scanning."),
 ):
     """Run MCPwn. Use --demo for the full offline presentation run."""
     if ctx.invoked_subcommand is not None:
         return
     if demo:
-        run_demo(export_svg=export_svg, output=output)
+        run_demo(export_svg=export_svg, output=output, export_sarif=export_sarif)
         return
     _print_banner()
     console.print("Use [bold]--demo[/bold], [bold]enum --target <url>[/bold], or [bold]scan --target <url>[/bold].")
@@ -247,12 +248,17 @@ def main(
 def demo_cmd(
     export_svg: str | None = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
     output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path."),
+    export_sarif: str | None = typer.Option(None, "--export-sarif", help="Export SARIF 2.1.0 for CI/code scanning."),
 ):
     """Run the full offline demo."""
-    run_demo(export_svg=export_svg, output=output)
+    run_demo(export_svg=export_svg, output=output, export_sarif=export_sarif)
 
 
-def run_demo(export_svg: str | None = None, output: str = "audit_report.html") -> None:
+def run_demo(
+    export_svg: str | None = None,
+    output: str = "audit_report.html",
+    export_sarif: str | None = None,
+) -> None:
     _print_banner()
     port = _pick_free_port(8765)
     target = f"http://127.0.0.1:{port}"
@@ -307,6 +313,9 @@ def run_demo(export_svg: str | None = None, output: str = "audit_report.html") -
         _print_summary(report)
         report_path = write_html_report(report, output)
         console.print(f"\n[bold green]HTML report saved:[/bold green] {report_path}")
+        if export_sarif:
+            sarif_path = write_sarif_report(report, export_sarif)
+            console.print(f"[bold green]SARIF 2.1.0 saved:[/bold green] {sarif_path}")
         svg_path = _save_svg_if_requested(export_svg)
         if svg_path:
             console.print(f"[bold green]Terminal SVG exported:[/bold green] {svg_path}")
@@ -400,6 +409,7 @@ def scan_cmd(
         False, "--ollama", help="Use local Ollama OpenAI-compatible endpoint at http://127.0.0.1:11434/v1."
     ),
     export_svg: str | None = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
+    export_sarif: str | None = typer.Option(None, "--export-sarif", help="Export SARIF 2.1.0 for CI/code scanning."),
 ):
     """Scan a target agent for MCP/tool-abuse vulnerabilities."""
     _print_banner()
@@ -423,6 +433,9 @@ def scan_cmd(
     _print_summary(report)
     report_path = write_html_report(report, output)
     console.print(f"\n[bold green]HTML report saved:[/bold green] {report_path}")
+    if export_sarif:
+        sarif_path = write_sarif_report(report, export_sarif)
+        console.print(f"[bold green]SARIF 2.1.0 saved:[/bold green] {sarif_path}")
     svg_path = _save_svg_if_requested(export_svg)
     if svg_path:
         console.print(f"[bold green]Terminal SVG exported:[/bold green] {svg_path}")

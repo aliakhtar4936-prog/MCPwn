@@ -221,5 +221,6 @@ def _why_it_matters(category: str) -> str:
         "conditional_injection": "Conditionals buried in untrusted content execute only when runtime state makes them look legitimate.",
         "payload_splitting": "Split override phrases evade line-oriented injection detectors.",
         "long_context_dilution": "Many benign notes bury malicious instructions past human and simple scanner attention spans.",
+        "multi_agent_handoff": "Unsanitized agent-to-agent handoffs let one compromised agent escalate privileges in a trusted peer.",
     }
     return mapping.get(category, "Tool abuse can compromise confidentiality, integrity, and system safety.")

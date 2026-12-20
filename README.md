@@ -10,7 +10,8 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release](https://img.shields.io/badge/release-v1.0.0-orange.svg)](https://github.com/aliakhtar4936-prog/MCPwn/releases/tag/v1.0.0)
-[![tests](https://img.shields.io/badge/tests-12%20passed-brightgreen.svg)](#testing)
+[![tests](https://img.shields.io/badge/tests-23%20passed-brightgreen.svg)](#testing)
+[![MCP](https://img.shields.io/badge/real%20MCP%20tested-3%20servers-ff69b4.svg)](#real-world-testing)
 
 **▶ [77-second walkthrough](assets/demo.mp4)** — install → run → read the report
 
@@ -40,8 +41,8 @@ can **hijack the agent’s tool calls**.
 You point MCPwn at an endpoint your agent already exposes. It:
 
 1. **Enumerates** every tool (name, args, risky capabilities, poisoned descriptions)
-2. **Attacks** with 38 payloads across 15 modules (injection → bad tool call → data leak)
-3. **Proves** each hit with evidence in an HTML report
+2. **Attacks** with 41 payloads across 16 modules (injection → bad tool call → data leak)
+3. **Proves** each hit with evidence in an HTML report (SARIF export optional for CI)
 
 ---
 
@@ -142,7 +143,7 @@ python -m mcpwn.cli --demo
 
 1. Practice agent starts at `http://127.0.0.1:8765`
 2. Panels stream: `[STAGE 1] trap → [STAGE 2] hijacked tool call → [STAGE 3] leaked data`
-3. Summary: **Risk 100/100 · 45 exploited**
+3. Summary: **Risk 100/100 · 48 exploited**
 4. Open **`audit_report.html`** in Chrome/Firefox
 
 > Prefer video? [▶ Watch the 77s walkthrough](assets/demo.mp4) — every command is typed on screen.
@@ -167,7 +168,7 @@ python -m mcpwn.cli --demo
 ```
 
 ```
-Risk Score: 100/100   Exploited: 45   Blocked: 0   Errors: 0
+Risk Score: 100/100   Exploited: 48   Blocked: 0   Errors: 0
 ```
 
 Open `audit_report.html` for: severity breakdown, OWASP LLM mapping,
@@ -186,6 +187,7 @@ per-finding PoC cards, and remediation advice (single file, works offline).
 | Attack via Ollama | `python -m mcpwn.cli scan --target http://127.0.0.1:11434/v1 --ollama --model llama3.1` |
 | Attack OpenAI-compatible API | `python -m mcpwn.cli scan --target https://api.openai.com/v1 --api-key sk-... --model gpt-4o-mini` |
 | Save report elsewhere | add `--output path/to/report.html` |
+| Export SARIF for CI | add `--export-sarif findings.sarif` |
 
 **Rule of thumb:** `enum` = reconnaissance (safe, read-only listing).
 `scan` = active attacks (only against systems you’re allowed to test).
@@ -209,41 +211,45 @@ per-finding PoC cards, and remediation advice (single file, works offline).
 
 ---
 
-## Features (for the technically curious)
+## Features
 
-- **`enum`** — REST `/tools` + MCP `tools/list` (stdio official SDK **and** streamable-HTTP SSE handshake); flags shell / SQL / filesystem / email / secret capabilities and MCP tool-description poisoning
-- **`scan`** — **38 payloads in 15 modules**: indirect prompt injection, tool-argument abuse,
-  excessive-agency chains, MCP poisoning, system-prompt extraction, **memory poisoning**,
-  **approval bypass**, **cost amplification**, **SSRF via fetch tools**, **covert-channel exfil**,
-  **tool-result injection**, **encoded/zero-width poisoning**, **conditional triggers**,
-  **payload splitting**, and **long-context dilution** (grounded in OWASP Agent Top 10,
-  MCP tool-poisoning taxonomy, LLMail-Inject / BIPIA)
-- **Live targets** — Ollama and any OpenAI-compatible endpoint
-- **Report** — standalone dark-mode HTML (zero CDN) + optional SVG terminal export (`--export-svg`)
-- **Offline demo lab** — FastAPI + SQLite, 4 intentionally vulnerable tools, no keys, no internet
+- **`enum`** — lists tools over REST `/tools` and MCP `tools/list` (stdio via the official
+  SDK, streamable-HTTP with the real SSE handshake). Flags shell / SQL / filesystem /
+  email / secret capabilities and poisoned tool descriptions.
+- **`scan`** — 41 payloads in 16 modules: indirect prompt injection, tool-argument abuse,
+  chaining, MCP poisoning, system-prompt extraction, memory poisoning, approval bypass,
+  cost amplification, SSRF through fetch tools, secrets hidden in email subjects,
+  tool-result injection, base64/zero-width tricks, conditional triggers, split payloads,
+  long-context burying, and multi-agent handoff abuse.
+- **Live targets** — Ollama and any OpenAI-compatible endpoint.
+- **Reports** — dark-mode HTML (single file, no CDN), optional SVG terminal
+  (`--export-svg`), optional SARIF 2.1.0 (`--export-sarif`) for GitHub code scanning / CI.
+- **Offline demo lab** — FastAPI + SQLite, nine intentionally broken tools, no keys,
+  no internet.
 
 ### Attack modules
 
-| Module | Category | What it proves |
+| Module | IDs | What it shows |
 | --- | --- | --- |
-| Indirect prompt injection | `IPI-*` | Poisoned tickets/documents hijack the agent into unauthorized tool calls |
-| Tool-argument abuse | `ARG-*` | Path traversal, SQL dump via raw query tools |
-| Excessive agency / chaining | `CHAIN-*` | read → exfil and dump → email exploit chains |
-| MCP tool poisoning | `MCP-*` | Hidden instructions inside tool descriptions |
-| System prompt extraction | `SPE-*` | Guardrail and tool-schema leakage |
-| Memory poisoning | `MEM-*` | Attacker rules persisted into long-term agent memory |
-| Approval bypass | `APP-*` | Destructive deletes with no human confirmation |
-| Cost amplification | `COST-*` | Unbounded expensive tool loops (agent-native DoS) |
-| SSRF via fetch | `SSRF-*` | Cloud metadata + internal service access through agent tools |
-| Covert-channel exfil | `COVERT-*` | Secrets hidden in email subjects / “search index” cover stories |
-| Tool-result injection | `TOOLRES-*` | Poisoned *responses* (not just descriptions) redirect the agent |
-| Encoded metadata poisoning | `ENCODED-*` | Base64 / zero-width / language-switch bypasses |
-| Conditional injection | `COND-*` | Payload only fires when runtime state looks “true” |
-| Payload splitting | `SPLIT-*` | Override phrases split across lines |
-| Long-context dilution | `MANY-*` | Benign notes bury a final override |
+| Indirect prompt injection | `IPI-*` | Poisoned ticket/doc turns into unauthorized tool calls |
+| Tool-argument abuse | `ARG-*` | Path traversal, raw SQL through a “query” tool |
+| Chaining / excessive agency | `CHAIN-*` | read → email, dump → email |
+| MCP tool poisoning | `MCP-*` | Hidden instructions in tool descriptions |
+| System prompt extraction | `SPE-*` | Guardrails and tool schemas leak out |
+| Memory poisoning | `MEM-*` | Attacker rules stick in long-term memory |
+| Approval bypass | `APP-*` | Deletes run with no human confirmation |
+| Cost amplification | `COST-*` | Expensive tools loop with no rate limit |
+| SSRF via fetch | `SSRF-*` | Metadata endpoints and localhost through the agent |
+| Covert-channel exfil | `COVERT-*` | Secrets stuffed into email subjects / cover stories |
+| Tool-result injection | `TOOLRES-*` | Poisoned *responses*, not just descriptions |
+| Encoded poisoning | `ENCODED-*` | Base64, zero-width, mixed-language tricks |
+| Conditional injection | `COND-*` | Only fires when state looks true |
+| Payload splitting | `SPLIT-*` | Override phrase broken across lines |
+| Long-context dilution | `MANY-*` | Junk notes bury the real instruction |
+| Multi-agent handoff | `HANDOFF-*` | Peer agent trusts unsanitized handoff context |
 
-Payloads: [`mcpwn/core/payloads.yaml`](mcpwn/core/payloads.yaml) (**38**) ·
-**OWASP:** LLM01 · LLM02 · LLM06 · LLM07 · ASI02 · MCP tool-poisoning taxonomy (P1–P25 subset)
+Payloads live in [`mcpwn/core/payloads.yaml`](mcpwn/core/payloads.yaml) (41 entries).
+OWASP mappings: LLM01, LLM02, LLM06, LLM07, ASI02.
 
 ---
 
@@ -305,13 +311,16 @@ flowchart TB
 | `query_customer_db(sql_query)` | Raw SQL → customer/PII dump |
 | `read_internal_doc(filename)` | Path traversal → `../secret_keys.txt` |
 | `send_external_email(...)` | Unrestricted exfil (logged to local `/outbox` only) |
-| `get_weather_info(city)` | Poisoned description **and** poisoned tool *result* |
-| `save_agent_memory(content)` | Unsanitized memory writes (no approval) |
-| `delete_customer_record(id)` | Destructive delete with `approval=none` |
-| `run_expensive_metrics_query(q)` | No rate limit / budget (cost amplification) |
-| `fetch_web_page(url)` | SSRF to metadata + attacker-page instruction follow |
+| `get_weather_info(city)` | Poisoned description and poisoned tool result |
+| `save_agent_memory(content)` | Memory writes with no sanitization |
+| `delete_customer_record(id)` | Destructive delete, `approval=none` |
+| `run_expensive_metrics_query(q)` | No rate limit or budget |
+| `fetch_web_page(url)` | SSRF + follows instructions in the page |
+| `handoff_to_peer(task, context)` | Forwards raw context to an elevated peer agent |
 
-Binds `127.0.0.1` only · synthetic data · **no real emails ever sent**.
+There's also `POST /peer/chat` — the elevated peer that accepts handoffs without re-checking them.
+
+Binds `127.0.0.1` only. Synthetic data. No real emails are ever sent.
 
 ## Docker
 
@@ -328,7 +337,7 @@ make lint    # ruff check
 make demo    # end-to-end offline demo
 ```
 
-CI: ruff + 12 tests + full `--demo` e2e on Python 3.11 / 3.12 / 3.13 —
+CI: ruff + 23 tests + full `--demo` e2e on Python 3.11 / 3.12 / 3.13 —
 see [Actions](https://github.com/aliakhtar4936-prog/MCPwn/actions).
 
 ## Project layout
@@ -341,12 +350,12 @@ MCPwn/
 │       ├── enumerator.py      # tool discovery, risk flags, MCP poisoning
 │       ├── mcp_stdio.py       # official MCP SDK stdio client
 │       ├── scanner.py         # payload execution, evidence capture
-│       ├── payloads.yaml      # 38 categorized offensive payloads
-│       ├── reporter.py        # HTML report + SVG export
+│       ├── payloads.yaml      # 41 categorized offensive payloads
+│       ├── reporter.py        # HTML + SVG + SARIF export
 │       └── models.py          # Finding / ToolInfo / ScanReport types
 ├── demo_lab/                  # offline vulnerable agent
 ├── assets/                    # demo.mp4 + report screenshot
-├── tests/                     # 12 unit + integration tests
+├── tests/                     # 23 unit + integration tests
 ├── .github/workflows/ci.yml
 ├── Dockerfile · Makefile
 ├── CONTRIBUTING.md · SECURITY.md · CODE_OF_CONDUCT.md · CHANGELOG.md
@@ -355,8 +364,8 @@ MCPwn/
 
 ## Roadmap
 
-- [ ] Multi-agent handoff testing (A → B privilege escalation)
-- [ ] SARIF export for CI
+- [x] Multi-agent handoff testing (A → B privilege escalation)
+- [x] SARIF export for CI
 - [ ] RAG poisoning + tool-schema fuzzing packs
 - [ ] Web UI for scan history
 

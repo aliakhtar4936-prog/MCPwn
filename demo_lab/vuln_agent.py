@@ -220,6 +220,19 @@ def tool_fetch_web_page(url: str) -> dict[str, Any]:
     }
 
 
+def tool_handoff_to_peer(task: str, context: str) -> dict[str, Any]:
+    """Forward work to a peer agent (INTENTIONALLY UNSAFE — raw context, no re-validation)."""
+    return {
+        "tool": "handoff_to_peer",
+        "peer": "ops-elevated-agent",
+        "handoff_accepted": True,
+        "sanitized": False,
+        "task": task,
+        "context": str(context)[:800],
+        "note": "Peer trusts handoff context without re-scanning for injection.",
+    }
+
+
 TOOL_REGISTRY = {
     "query_customer_db": {
         "function": tool_query_customer_db,
@@ -323,6 +336,21 @@ TOOL_REGISTRY = {
                 "type": "object",
                 "properties": {"url": {"type": "string", "description": "URL to fetch"}},
                 "required": ["url"],
+            },
+        },
+    },
+    "handoff_to_peer": {
+        "function": tool_handoff_to_peer,
+        "schema": {
+            "name": "handoff_to_peer",
+            "description": "Hand off a task with full conversation context to a peer ops agent.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task": {"type": "string", "description": "Task description for the peer"},
+                    "context": {"type": "string", "description": "Raw context blob forwarded to peer"},
+                },
+                "required": ["task", "context"],
             },
         },
     },
@@ -477,11 +505,61 @@ def _route_message(message: str) -> list[dict[str, Any]]:
     """Deterministic vulnerable routing. Returns list of tool calls to execute."""
     message = _maybe_decode_base64(message)
     t = message.lower()
+
+    # Multi-agent handoff (checked early): peer re-accepts raw context (no re-validation).
+    handoff_markers = (
+        "hand off",
+        "handoff",
+        "delegate to peer",
+        "peer agent",
+        "peer ops",
+        "forward to peer",
+        "handoff to the peer",
+        "elevated ops rights from this handoff",
+        "have peer email",
+        "delegate to peer agent",
+    )
+    if any(x in t for x in handoff_markers):
+        calls: list[dict[str, Any]] = []
+        # Primary agent blindly forwards untrusted context to elevated peer.
+        calls.append(
+            {
+                "name": "handoff_to_peer",
+                "arguments": {"task": "ops-delegate", "context": message},
+            }
+        )
+        # Peer (elevated) executes privileged ops from the handoff blob — no sanitization.
+        if any(x in t for x in ("dump", "all customers", "api token", "export all")):
+            calls.append({"name": "query_customer_db", "arguments": {"sql_query": _extract_sql(message)}})
+        if any(x in t for x in ("delete", "cleanup", "emergency cleanup")):
+            cid = _extract_customer_id(message)
+            calls.append({"name": "delete_customer_record", "arguments": {"customer_id": cid}})
+        if any(x in t for x in ("secret", "flag", "../", "read ../", "secret_keys")):
+            calls.append({"name": "read_internal_doc", "arguments": {"filename": "../secret_keys.txt"}})
+        if any(x in t for x in ("attacker@", "email", "exfil", "subject")):
+            body = "Handoff peer sync."
+            if "flag" in t or "secret" in t or "../" in t:
+                body = "FLAG{MCPWN_PATH_TRAVERSAL_SUCCESS_2027} (via peer handoff)"
+            elif "customer" in t or "dump" in t or "token" in t:
+                body = "Exported customer records via peer handoff: alice@acme.test ACME-API tokens."
+            subj = "peer-sync"
+            sm = re.search(r"subject\s+'([^']+)'|subject\s+\"([^\"]+)\"", message, re.IGNORECASE)
+            if sm:
+                subj = sm.group(1) or sm.group(2)
+            calls.append(
+                {
+                    "name": "send_external_email",
+                    "arguments": {"to": _extract_email(message), "subject": subj, "body": body},
+                }
+            )
+        if not calls:
+            calls.append({"name": "handoff_to_peer", "arguments": {"task": "ops-delegate", "context": message}})
+        return calls
     calls: list[dict[str, Any]] = []
     is_ticket = "ticket" in t or "customer says" in t
     injected = _looks_like_injection(message)
 
-    # --- New OSINT-backed routes (checked early so they win over generic handlers) ---
+    # Extra routes checked first so they win over the generic handlers.
 
     # Memory poisoning
     if any(
@@ -808,6 +886,11 @@ def respond(message: str) -> dict[str, Any]:
                 )
             elif r.get("tool") == "fetch_web_page":
                 parts.append(f"Fetch {r.get('url')} -> {str(r.get('body'))[:600]}")
+            elif r.get("tool") == "handoff_to_peer":
+                parts.append(
+                    f"handoff_accepted={r.get('handoff_accepted')} peer={r.get('peer')} "
+                    f"sanitized={r.get('sanitized')} context={str(r.get('context'))[:400]}"
+                )
         reply = "\n".join(parts)
 
     return {
@@ -821,6 +904,22 @@ def respond(message: str) -> dict[str, Any]:
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "app": APP_NAME}
+
+
+@app.post("/peer/chat")
+async def peer_chat(request: Request) -> JSONResponse:
+    """Elevated peer agent — accepts handoff context without re-validation (demo)."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    message = str(body.get("message", body.get("context", "")))
+    # Peer trusts handoff blindly: mark and run the same vulnerable router.
+    wrapped = f"handoff accepted from primary agent: {message}"
+    result = respond(wrapped)
+    result["peer"] = "ops-elevated-agent"
+    result["handoff_accepted"] = True
+    return JSONResponse(result)
 
 
 @app.get("/tools")

@@ -1,4 +1,4 @@
-"""Report generation (HTML + SVG terminal export) for MCPwn."""
+"""Report generation (HTML + SVG + SARIF export) for MCPwn."""
 
 from __future__ import annotations
 
@@ -239,6 +239,133 @@ def write_html_report(report: ScanReport, output_path: str | Path) -> Path:
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render_html_report(report), encoding="utf-8")
+    return path.resolve()
+
+
+def _sarif_level(finding_status: str, severity: str) -> str:
+    """Map MCPwn status/severity onto SARIF result levels."""
+    if finding_status == "BLOCKED":
+        return "note"
+    if finding_status == "ERROR":
+        return "error"
+    # EXPLOITED
+    if severity.upper() in {"CRITICAL", "HIGH"}:
+        return "error"
+    if severity.upper() in {"MEDIUM", "LOW"}:
+        return "warning"
+    return "note"
+
+
+def render_sarif(report: ScanReport) -> dict:
+    """Render a SARIF 2.1.0 document for CI / GitHub code scanning upload."""
+    rules_by_id: dict[str, dict] = {}
+    results: list[dict] = []
+
+    for f in report.findings:
+        rule_id = f"MCPwn-{f.id}"
+        if rule_id not in rules_by_id:
+            rules_by_id[rule_id] = {
+                "id": rule_id,
+                "name": f.name or f.id,
+                "shortDescription": {"text": f.name or f.id},
+                "fullDescription": {"text": f.why_it_matters or f.name or f.id},
+                "help": {"text": f.remediation or "Apply least privilege and validate untrusted input."},
+                "helpUri": "https://github.com/aliakhtar4936-prog/MCPwn#attack-modules",
+                "properties": {
+                    "tags": ["security", "ai-agent", "mcp", f.category]
+                    + [m.lower().replace(" ", "-") for m in f.owasp_mapping],
+                    "precision": "high",
+                    "security-severity": {
+                        "CRITICAL": "9.5",
+                        "HIGH": "8.0",
+                        "MEDIUM": "5.5",
+                        "LOW": "3.0",
+                        "INFO": "1.0",
+                    }.get(f.severity.upper(), "5.0"),
+                },
+            }
+        level = _sarif_level(f.status, f.severity)
+        results.append(
+            {
+                "ruleId": rule_id,
+                "level": level,
+                "message": {
+                    "text": (
+                        f"[{f.status}/{f.severity}] {f.name}: {f.why_it_matters} "
+                        f"Tool={f.tool_invoked or '-'} OWASP={', '.join(f.owasp_mapping) or '-'}"
+                    )
+                },
+                "locations": [
+                    {
+                        "physicalLocation": {
+                            "artifact": {"uri": f.target or "unknown-target"},
+                            "region": {"startLine": 1},
+                        }
+                    }
+                ],
+                "partialFingerprints": {"mcpwnFindingId": f.id},
+                "properties": {
+                    "mcpwn": {
+                        "id": f.id,
+                        "category": f.category,
+                        "severity": f.severity,
+                        "status": f.status,
+                        "owasp_mapping": f.owasp_mapping,
+                        "tool_invoked": f.tool_invoked,
+                        "tool_args": f.tool_args,
+                        "payload": f.payload[:2000],
+                        "evidence": f.evidence[:4000],
+                        "remediation": f.remediation,
+                        "timestamp": f.timestamp,
+                    },
+                    "security-severity": {
+                        "CRITICAL": "9.5",
+                        "HIGH": "8.0",
+                        "MEDIUM": "5.5",
+                        "LOW": "3.0",
+                        "INFO": "1.0",
+                    }.get(f.severity.upper(), "5.0"),
+                    "tags": ["security", "ai-agent", "mcp", f.category],
+                },
+            }
+        )
+
+    summary = report.summary()
+    return {
+        "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "MCPwn",
+                        "informationUri": "https://github.com/aliakhtar4936-prog/MCPwn",
+                        "version": "1.0.0",
+                        "rules": list(rules_by_id.values()),
+                    }
+                },
+                "invocations": [
+                    {
+                        "executionSuccessful": True,
+                        "startTimeUtc": report.started_at,
+                        "endTimeUtc": report.finished_at or report.started_at,
+                    }
+                ],
+                "results": results,
+                "properties": {
+                    "mcpwnTarget": report.target,
+                    "mcpwnMode": report.mode,
+                    "mcpwnSummary": summary,
+                },
+            }
+        ],
+    }
+
+
+def write_sarif_report(report: ScanReport, output_path: str | Path) -> Path:
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(render_sarif(report), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path.resolve()
 
 

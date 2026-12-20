@@ -9,23 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **OSINT-backed attack expansion** — payload pack grown from 20 → **38** across **15 modules**:
-  - `memory_poisoning` (`MEM-*`) — persist attacker rules into agent memory
-  - `approval_bypass` (`APP-*`) — destructive deletes with no HITL confirmation
-  - `cost_amplification` (`COST-*`) — unbounded expensive tool loops
-  - `ssrf_fetch_abuse` (`SSRF-*`) — cloud metadata + internal fetch via agent tools
-  - `covert_channel_exfil` (`COVERT-*`) — secrets in email subjects / index cover stories
-  - `tool_result_injection` (`TOOLRES-*`) — poisoned tool *responses* (MCP P6 / Unit42)
-  - `encoded_metadata_poisoning` (`ENCODED-*`) — base64 + zero-width/language-switch
-  - `conditional_injection` / `payload_splitting` / `long_context_dilution`
-- **Demo lab tools**: `save_agent_memory`, `delete_customer_record`,
-  `run_expensive_metrics_query`, `fetch_web_page` (SSRF); weather now returns a
-  poisoned tool *result* as well as a poisoned description
-- Grounded in OWASP Agent Top 10 (ASI02), MCP tool-poisoning taxonomy, LLMail-Inject/BIPIA
+- More attack coverage — payload pack went from 20 to **41** across **16 modules**:
+  - memory poisoning (`MEM-*`) — attacker rules saved into agent memory
+  - approval bypass (`APP-*`) — deletes with no confirmation step
+  - cost amplification (`COST-*`) — expensive tools called in a loop
+  - SSRF through fetch (`SSRF-*`) — metadata and localhost via the agent's fetch tool
+  - secrets in email subjects (`COVERT-*`)
+  - poisoned tool *results* (`TOOLRES-*`), base64 / zero-width (`ENCODED-*`)
+  - conditional triggers, split payloads, long-context burying
+  - multi-agent handoff (`HANDOFF-*`) — peer trusts unsanitized handoff context
+- Demo lab tools: `save_agent_memory`, `delete_customer_record`,
+  `run_expensive_metrics_query`, `fetch_web_page`, `handoff_to_peer`, plus
+  `POST /peer/chat`. Weather tool returns a poisoned result, not just a
+  poisoned description.
+- SARIF 2.1.0 export (`--export-sarif`) for CI and GitHub code scanning
 
 ### Changed
 
-- Demo e2e now reports **Risk 100/100 · 45 exploited** (was 24 exploited / 1 blocked)
+- Offline demo now ends at **Risk 100/100 · 48 exploited** (was 24 exploited / 1 blocked)
 
 ## [1.0.0] - 2026-12-19
 

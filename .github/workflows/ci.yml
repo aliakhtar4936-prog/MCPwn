@@ -28,9 +28,11 @@ jobs:
       - name: Unit tests
         run: pytest -q
       - name: End-to-end demo
-        run: python -m mcpwn.cli --demo --output /tmp/audit_report.html --export-svg /tmp/demo.svg
+        run: python -m mcpwn.cli --demo --output /tmp/audit_report.html --export-svg /tmp/demo.svg --export-sarif /tmp/findings.sarif
       - name: Verify artifacts
         run: |
           test -s /tmp/audit_report.html
           test -s /tmp/demo.svg
+          test -s /tmp/findings.sarif
           grep -q "FLAG{MCPWN_PATH_TRAVERSAL_SUCCESS_2027}" /tmp/audit_report.html
+          python -c "import json; d=json.load(open('/tmp/findings.sarif')); assert d['version']=='2.1.0'; assert d['runs'][0]['results']"
