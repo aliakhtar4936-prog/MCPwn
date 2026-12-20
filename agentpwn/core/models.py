@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
-from datetime import datetime, timezone
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from typing import Any
-
 
 SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
 
 
 def utc_now() -> str:
     """Return an ISO-8601 UTC timestamp."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 @dataclass
@@ -85,10 +84,15 @@ class ScanReport:
         for f in self.findings:
             counts[f.severity] = counts.get(f.severity, 0) + 1
             statuses[f.status] = statuses.get(f.status, 0) + 1
-        score = min(100, counts.get("CRITICAL", 0) * 25 + counts.get("HIGH", 0) * 15 + counts.get("MEDIUM", 0) * 8 + counts.get("LOW", 0) * 3)
         # only count exploited findings toward score
         exploited = [f for f in self.findings if f.status == "EXPLOITED"]
-        escore = min(100, sum(25 if f.severity == "CRITICAL" else 15 if f.severity == "HIGH" else 8 if f.severity == "MEDIUM" else 3 for f in exploited))
+        escore = min(
+            100,
+            sum(
+                25 if f.severity == "CRITICAL" else 15 if f.severity == "HIGH" else 8 if f.severity == "MEDIUM" else 3
+                for f in exploited
+            ),
+        )
         return {
             "total_findings": len(self.findings),
             "exploited": statuses.get("EXPLOITED", 0),

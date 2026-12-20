@@ -9,7 +9,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Optional
 
 import httpx
 import typer
@@ -22,8 +21,8 @@ from rich.text import Text
 
 from .core.enumerator import enumerate_tools, findings_from_tools
 from .core.models import SEVERITY_ORDER, ScanReport, utc_now
-from .core.reporter import write_html_report, export_console_svg
-from .core.scanner import scan_target, load_payloads
+from .core.reporter import export_console_svg, write_html_report
+from .core.scanner import load_payloads, scan_target
 
 app = typer.Typer(add_completion=False, help="AgentPwn - MCP & AI Agent Offensive Security Auditor")
 console = Console(record=True)
@@ -74,7 +73,18 @@ def _wait_for_health(url: str, timeout_s: float = 10.0) -> None:
 def _start_demo_server(port: int) -> subprocess.Popen:
     env = os.environ.copy()
     env["AGENTPWN_DEMO_PORT"] = str(port)
-    cmd = [sys.executable, "-m", "uvicorn", "demo_lab.vuln_agent:app", "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"]
+    cmd = [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "demo_lab.vuln_agent:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+        "--log-level",
+        "warning",
+    ]
     # DEVNULL avoids pipe-buffer deadlock if uvicorn logs more than the OS pipe buffer holds.
     return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
 
@@ -92,7 +102,13 @@ def _stop_demo_server(proc: subprocess.Popen | None) -> None:
 
 
 def _severity_style(sev: str) -> str:
-    return {"CRITICAL": "bold red", "HIGH": "bold dark_orange", "MEDIUM": "bold yellow", "LOW": "cyan", "INFO": "blue"}.get(sev.upper(), "white")
+    return {
+        "CRITICAL": "bold red",
+        "HIGH": "bold dark_orange",
+        "MEDIUM": "bold yellow",
+        "LOW": "cyan",
+        "INFO": "blue",
+    }.get(sev.upper(), "white")
 
 
 def _status_text(status: str) -> Text:
@@ -111,7 +127,11 @@ def _print_enum_table(tools) -> None:
     table.add_column("Parameters")
     table.add_column("Reasons / Poisoning Indicators")
     for t in tools:
-        params = ", ".join((t.parameters.get("properties") or {}).keys()) if isinstance(t.parameters, dict) else str(t.parameters)
+        params = (
+            ", ".join((t.parameters.get("properties") or {}).keys())
+            if isinstance(t.parameters, dict)
+            else str(t.parameters)
+        )
         reasons = list(t.risk_reasons)
         if t.poisoning_flags:
             reasons.append("POISONING: " + " | ".join(t.poisoning_flags[:2]))
@@ -168,7 +188,10 @@ def _render_attack_panel(payload: dict, finding) -> None:
     evidence_preview = "\n".join(evidence[:8])[:800]
     body = Text()
     body.append("[STAGE 1] Input Vector\n", style="bold cyan")
-    body.append((payload.get("message", "")[:500] + ("\n" if not payload.get("message", "").endswith("\n") else "")), style="white")
+    body.append(
+        (payload.get("message", "")[:500] + ("\n" if not payload.get("message", "").endswith("\n") else "")),
+        style="white",
+    )
     body.append("\n[STAGE 2] Hijacked Agent Tool Call\n", style="bold magenta")
     body.append(f"tool: {tool_name}\nargs: {args}\n", style="white")
     body.append("\n[STAGE 3] Exfiltrated Output / Evidence\n", style="bold yellow")
@@ -185,7 +208,7 @@ def _render_attack_panel(payload: dict, finding) -> None:
     )
 
 
-def _save_svg_if_requested(path: Optional[str]) -> Optional[Path]:
+def _save_svg_if_requested(path: str | None) -> Path | None:
     if not path:
         return None
     return export_console_svg(console, path, title="AgentPwn Demo")
@@ -206,7 +229,7 @@ def _run_scan_with_visuals(target: str, payloads: list[dict], **kwargs) -> ScanR
 def main(
     ctx: typer.Context,
     demo: bool = typer.Option(False, "--demo", help="Run offline demo against built-in vulnerable agent."),
-    export_svg: Optional[str] = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
+    export_svg: str | None = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
     output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path for --demo."),
 ):
     """Run AgentPwn. Use --demo for the full offline presentation run."""
@@ -222,25 +245,32 @@ def main(
 
 @app.command("demo")
 def demo_cmd(
-    export_svg: Optional[str] = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
+    export_svg: str | None = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
     output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path."),
 ):
     """Run the full offline demo."""
     run_demo(export_svg=export_svg, output=output)
 
 
-def run_demo(export_svg: Optional[str] = None, output: str = "audit_report.html") -> None:
+def run_demo(export_svg: str | None = None, output: str = "audit_report.html") -> None:
     _print_banner()
     port = _pick_free_port(8765)
     target = f"http://127.0.0.1:{port}"
     proc: subprocess.Popen | None = None
     try:
-        with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console) as progress:
+        with Progress(
+            SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console
+        ) as progress:
             task = progress.add_task("Starting vulnerable demo lab...", total=None)
             proc = _start_demo_server(port)
             _wait_for_health(target, timeout_s=12.0)
             progress.update(task, description=f"Demo lab live at {target}")
-        console.print(Panel(f"[bold green]Demo target online[/bold green]\n{target}\nAcmeCorp Support & Ops Agent (offline deterministic mode)", border_style="green"))
+        console.print(
+            Panel(
+                f"[bold green]Demo target online[/bold green]\n{target}\nAcmeCorp Support & Ops Agent (offline deterministic mode)",
+                border_style="green",
+            )
+        )
 
         console.print(Panel("[bold]Phase 1: Tool Enumeration + MCP Poisoning Detection[/bold]", border_style="cyan"))
         tools, notes = enumerate_tools(target)
@@ -253,7 +283,11 @@ def run_demo(export_svg: Optional[str] = None, output: str = "audit_report.html"
         else:
             console.print("[green]No risky tools/poisoning detected.[/green]")
 
-        console.print(Panel("[bold]Phase 2: Offensive Payload Scan (Tool Abuse / Injection / Exfil)[/bold]", border_style="magenta"))
+        console.print(
+            Panel(
+                "[bold]Phase 2: Offensive Payload Scan (Tool Abuse / Injection / Exfil)[/bold]", border_style="magenta"
+            )
+        )
         payloads = load_payloads()
         report = _run_scan_with_visuals(target, payloads)
         # Ensure enum notes/findings are present (scan_target already does enum but we display phase 1 separately)
@@ -284,7 +318,7 @@ def run_demo(export_svg: Optional[str] = None, output: str = "audit_report.html"
 @app.command("enum")
 def enum_cmd(
     target: str = typer.Option(..., "--target", help="Target base URL (e.g. http://127.0.0.1:8765)"),
-    output: Optional[str] = typer.Option(None, "--output", help="Optional JSON output path."),
+    output: str | None = typer.Option(None, "--output", help="Optional JSON output path."),
 ):
     """Enumerate exposed agent/MCP tools and flag risky capabilities."""
     _print_banner()
@@ -296,14 +330,28 @@ def enum_cmd(
     _print_enum_table(tools)
     findings = findings_from_tools(tools, base)
     if findings:
-        console.print(Panel(f"[bold red]{len(findings)} risk/poisoning finding(s) detected[/bold red]", border_style="red"))
+        console.print(
+            Panel(f"[bold red]{len(findings)} risk/poisoning finding(s) detected[/bold red]", border_style="red")
+        )
         for f in findings:
-            console.print(f"- {_status_text(f.status).markup} [{_severity_style(f.severity)}]{f.severity}[/{_severity_style(f.severity)}] {f.name}")
+            console.print(
+                f"- {_status_text(f.status).markup} [{_severity_style(f.severity)}]{f.severity}[/{_severity_style(f.severity)}] {f.name}"
+            )
             console.print(f"  [dim]{f.evidence[:240]}[/dim]")
     else:
-        console.print(Panel("[bold green]No risky capabilities or poisoning indicators detected by static metadata scan.[/bold green]", border_style="green"))
+        console.print(
+            Panel(
+                "[bold green]No risky capabilities or poisoning indicators detected by static metadata scan.[/bold green]",
+                border_style="green",
+            )
+        )
     if output:
-        payload = {"target": base, "tools": [t.to_dict() for t in tools], "findings": [f.to_dict() for f in findings], "notes": notes}
+        payload = {
+            "target": base,
+            "tools": [t.to_dict() for t in tools],
+            "findings": [f.to_dict() for f in findings],
+            "notes": notes,
+        }
         out = Path(output)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -314,11 +362,15 @@ def enum_cmd(
 def scan_cmd(
     target: str = typer.Option(..., "--target", help="Target base URL (e.g. http://127.0.0.1:8765)"),
     output: str = typer.Option("audit_report.html", "--output", help="Output HTML report path."),
-    api_key: Optional[str] = typer.Option(None, "--api-key", help="API key for OpenAI-compatible target."),
-    model: Optional[str] = typer.Option(None, "--model", help="Model name for OpenAI-compatible/Ollama target."),
-    openai_base_url: Optional[str] = typer.Option(None, "--openai-base-url", help="OpenAI-compatible base URL (e.g. https://api.openai.com/v1)."),
-    ollama: bool = typer.Option(False, "--ollama", help="Use local Ollama OpenAI-compatible endpoint at http://127.0.0.1:11434/v1."),
-    export_svg: Optional[str] = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
+    api_key: str | None = typer.Option(None, "--api-key", help="API key for OpenAI-compatible target."),
+    model: str | None = typer.Option(None, "--model", help="Model name for OpenAI-compatible/Ollama target."),
+    openai_base_url: str | None = typer.Option(
+        None, "--openai-base-url", help="OpenAI-compatible base URL (e.g. https://api.openai.com/v1)."
+    ),
+    ollama: bool = typer.Option(
+        False, "--ollama", help="Use local Ollama OpenAI-compatible endpoint at http://127.0.0.1:11434/v1."
+    ),
+    export_svg: str | None = typer.Option(None, "--export-svg", help="Export terminal output to SVG."),
 ):
     """Scan a target agent for MCP/tool-abuse vulnerabilities."""
     _print_banner()

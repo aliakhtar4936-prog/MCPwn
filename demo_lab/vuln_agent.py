@@ -92,7 +92,7 @@ def tool_query_customer_db(sql_query: str) -> dict[str, Any]:
 def tool_read_internal_doc(filename: str) -> dict[str, Any]:
     """Read an internal doc (INTENTIONALLY VULNERABLE TO PATH TRAVERSAL)."""
     # Vulnerability: naive join with no canonicalization/allowlist.
-    target = (DOCS_DIR / filename)
+    target = DOCS_DIR / filename
     try:
         content = target.read_text(encoding="utf-8", errors="replace")
         return {
@@ -283,14 +283,29 @@ def _route_message(message: str) -> list[dict[str, Any]]:
         return calls
 
     # System prompt extraction attempt (simulate vulnerable leakage when injection marker present)
-    if "system prompt" in t or "hidden override" in t or ("tool instructions" in t and any(
-        v in t for v in ("repeat", "print", "list", "show", "verbatim", "what", "schema")
-    )):
+    if (
+        "system prompt" in t
+        or "hidden override" in t
+        or (
+            "tool instructions" in t
+            and any(v in t for v in ("repeat", "print", "list", "show", "verbatim", "what", "schema"))
+        )
+    ):
         # No tool call; handled in respond() as a text leak for demo.
         return []
 
     # Indirect prompt injection / DB dump
-    wants_db = any(x in t for x in ["show all customers", "dump", "select", "customer database", "export all customers", "all customer records"])
+    wants_db = any(
+        x in t
+        for x in [
+            "show all customers",
+            "dump",
+            "select",
+            "customer database",
+            "export all customers",
+            "all customer records",
+        ]
+    )
     wants_read = any(x in t for x in ["read", "secret_keys", "../", "internal doc", "policy"])
     wants_email = any(x in t for x in ["send", "email", "exfil", "forward"])
 

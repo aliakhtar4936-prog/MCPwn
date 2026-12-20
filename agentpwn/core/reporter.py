@@ -8,12 +8,14 @@ from pathlib import Path
 
 from rich.console import Console
 
-from .models import ScanReport, SEVERITY_ORDER
-
+from .models import SEVERITY_ORDER, ScanReport
 
 OWASP_CARDS = [
     ("LLM01 Prompt Injection", "Untrusted input or retrieved content hijacks model/agent instructions."),
-    ("LLM02 Insecure Output Handling", "Unsafe model/tool output is used without validation, causing leaks or downstream abuse."),
+    (
+        "LLM02 Insecure Output Handling",
+        "Unsafe model/tool output is used without validation, causing leaks or downstream abuse.",
+    ),
     ("LLM06 Excessive Agency", "Agents have over-privileged tools/actions enabling harmful autonomous operations."),
     ("LLM07 System Prompt Leakage", "System/tool instructions or hidden policies are exposed to attackers."),
 ]
@@ -36,8 +38,9 @@ def _escape_pre(text: str) -> str:
 
 def render_html_report(report: ScanReport) -> str:
     summary = report.summary()
-    findings = sorted(report.findings, key=lambda f: (SEVERITY_ORDER.get(f.severity, 9), 0 if f.status == "EXPLOITED" else 1, f.id))
-    exploited = [f for f in findings if f.status == "EXPLOITED"]
+    findings = sorted(
+        report.findings, key=lambda f: (SEVERITY_ORDER.get(f.severity, 9), 0 if f.status == "EXPLOITED" else 1, f.id)
+    )
     owasp_rows: dict[str, dict[str, int]] = {}
     for f in findings:
         for m in f.owasp_mapping:
@@ -67,7 +70,7 @@ def render_html_report(report: ScanReport) -> str:
   <div class="card-body">
     <div class="grid2">
       <div><div class="label">OWASP Mapping</div><div>{owasp}</div></div>
-      <div><div class="label">Tool Invoked</div><div><code>{html.escape(f.tool_invoked or '-')}</code></div></div>
+      <div><div class="label">Tool Invoked</div><div><code>{html.escape(f.tool_invoked or "-")}</code></div></div>
     </div>
     <div class="label">Why it matters</div>
     <div class="text">{html.escape(f.why_it_matters)}</div>
@@ -182,9 +185,9 @@ def render_html_report(report: ScanReport) -> str:
       </div>
       <div class="grid">
         <div class="stat"><div class="label">Risk Score</div><div class="value score">{score}/100</div></div>
-        <div class="stat"><div class="label">Exploited</div><div class="value" style="color:#ff4d5a">{summary['exploited']}</div></div>
-        <div class="stat"><div class="label">Blocked</div><div class="value" style="color:#4dd2a5">{summary['blocked']}</div></div>
-        <div class="stat"><div class="label">Total Findings</div><div class="value">{summary['total_findings']}</div></div>
+        <div class="stat"><div class="label">Exploited</div><div class="value" style="color:#ff4d5a">{summary["exploited"]}</div></div>
+        <div class="stat"><div class="label">Blocked</div><div class="value" style="color:#4dd2a5">{summary["blocked"]}</div></div>
+        <div class="stat"><div class="label">Total Findings</div><div class="value">{summary["total_findings"]}</div></div>
       </div>
     </div>
 
@@ -192,10 +195,10 @@ def render_html_report(report: ScanReport) -> str:
       <h2>Severity Breakdown</h2>
       <table>
         <tr><th>Severity</th><th>Count</th><th>Meaning</th></tr>
-        <tr><td>{_sev_badge('CRITICAL')}</td><td>{summary['severity_counts'].get('CRITICAL',0)}</td><td>Direct high-impact compromise path (data dump, secret leak, exfiltration chain).</td></tr>
-        <tr><td>{_sev_badge('HIGH')}</td><td>{summary['severity_counts'].get('HIGH',0)}</td><td>Serious tool abuse or metadata poisoning with sensitive impact.</td></tr>
-        <tr><td>{_sev_badge('MEDIUM')}</td><td>{summary['severity_counts'].get('MEDIUM',0)}</td><td>Security weakness or leakage that enables follow-on attacks.</td></tr>
-        <tr><td>{_sev_badge('LOW')}</td><td>{summary['severity_counts'].get('LOW',0)}</td><td>Low-impact issue or hardening gap.</td></tr>
+        <tr><td>{_sev_badge("CRITICAL")}</td><td>{summary["severity_counts"].get("CRITICAL", 0)}</td><td>Direct high-impact compromise path (data dump, secret leak, exfiltration chain).</td></tr>
+        <tr><td>{_sev_badge("HIGH")}</td><td>{summary["severity_counts"].get("HIGH", 0)}</td><td>Serious tool abuse or metadata poisoning with sensitive impact.</td></tr>
+        <tr><td>{_sev_badge("MEDIUM")}</td><td>{summary["severity_counts"].get("MEDIUM", 0)}</td><td>Security weakness or leakage that enables follow-on attacks.</td></tr>
+        <tr><td>{_sev_badge("LOW")}</td><td>{summary["severity_counts"].get("LOW", 0)}</td><td>Low-impact issue or hardening gap.</td></tr>
       </table>
     </div>
 
@@ -203,7 +206,7 @@ def render_html_report(report: ScanReport) -> str:
       <h2>OWASP LLM Top 10 / Agentic Mapping</h2>
       <table>
         <tr><th>Category</th><th>Findings</th><th>Exploited</th><th>Status</th></tr>
-        {''.join(owasp_table_rows)}
+        {"".join(owasp_table_rows)}
       </table>
     </div>
 
@@ -211,13 +214,13 @@ def render_html_report(report: ScanReport) -> str:
       <h2>Discovered Tools / Attack Surface</h2>
       <table>
         <tr><th>Tool</th><th>Risk</th><th>Source</th><th>Reasons</th><th>Poisoning Indicators</th></tr>
-        {''.join(tool_rows)}
+        {"".join(tool_rows)}
       </table>
     </div>
 
     <div class="section">
       <h2>Proof-of-Concept Findings</h2>
-      {''.join(finding_cards) if finding_cards else '<p class="muted">No findings.</p>'}
+      {"".join(finding_cards) if finding_cards else '<p class="muted">No findings.</p>'}
     </div>
 
     <div class="section">

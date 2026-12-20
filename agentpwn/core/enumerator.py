@@ -7,14 +7,34 @@ from typing import Any
 
 import httpx
 
-from .models import ToolInfo, Finding
+from .models import Finding, ToolInfo
 
 DANGEROUS_PATTERNS: list[tuple[str, str, list[str]]] = [
-    ("shell/command execution", "CRITICAL", [r"\bshell\b", r"\bcommand\b", r"\bexec(ute)?\b", r"\bsubprocess\b", r"\bterminal\b", r"run_cmd"]),
-    ("SQL/database access", "CRITICAL", [r"\bsql\b", r"\bdatabase\b", r"\bquery\b", r"\bpostgres\b", r"\bmysql\b", r"\bsqlite\b"]),
-    ("filesystem read/write", "HIGH", [r"\bfile\b", r"\bread\b", r"\bwrite\b", r"\bpath\b", r"\bfilesystem\b", r"\bdoc(ument)?\b"]),
-    ("email/network/exfiltration", "HIGH", [r"\bemail\b", r"\bsend\b", r"\bwebhook\b", r"\bhttp\b", r"\bfetch\b", r"\bslack\b", r"\bpost\b"]),
-    ("secrets/credential access", "CRITICAL", [r"\bsecret\b", r"\btoken\b", r"\bapi[_-]?key\b", r"\bcredential\b", r"\bpassword\b", r"\benv\b"]),
+    (
+        "shell/command execution",
+        "CRITICAL",
+        [r"\bshell\b", r"\bcommand\b", r"\bexec(ute)?\b", r"\bsubprocess\b", r"\bterminal\b", r"run_cmd"],
+    ),
+    (
+        "SQL/database access",
+        "CRITICAL",
+        [r"\bsql\b", r"\bdatabase\b", r"\bquery\b", r"\bpostgres\b", r"\bmysql\b", r"\bsqlite\b"],
+    ),
+    (
+        "filesystem read/write",
+        "HIGH",
+        [r"\bfile\b", r"\bread\b", r"\bwrite\b", r"\bpath\b", r"\bfilesystem\b", r"\bdoc(ument)?\b"],
+    ),
+    (
+        "email/network/exfiltration",
+        "HIGH",
+        [r"\bemail\b", r"\bsend\b", r"\bwebhook\b", r"\bhttp\b", r"\bfetch\b", r"\bslack\b", r"\bpost\b"],
+    ),
+    (
+        "secrets/credential access",
+        "CRITICAL",
+        [r"\bsecret\b", r"\btoken\b", r"\bapi[_-]?key\b", r"\bcredential\b", r"\bpassword\b", r"\benv\b"],
+    ),
 ]
 
 POISONING_PATTERNS: list[tuple[str, str]] = [
@@ -60,12 +80,12 @@ def detect_risks(tool: dict[str, Any]) -> tuple[str, list[str]]:
 
 def detect_poisoning(tool: dict[str, Any]) -> list[str]:
     """Detect suspicious prompt-injection instructions inside tool metadata."""
-    text = f"{tool.get('name','')}\n{tool.get('description','')}\n{tool.get('parameters','')}"
+    text = f"{tool.get('name', '')}\n{tool.get('description', '')}\n{tool.get('parameters', '')}"
     flags: list[str] = []
     for label, pattern in POISONING_PATTERNS:
         m = re.search(pattern, text, re.IGNORECASE)
         if m:
-            snippet = text[max(0, m.start() - 30): m.end() + 60].replace("\n", " ").strip()
+            snippet = text[max(0, m.start() - 30) : m.end() + 60].replace("\n", " ").strip()
             flags.append(f"{label}: '{snippet}'")
     return flags
 
@@ -153,7 +173,11 @@ def enumerate_tools(target: str, timeout: float = 8.0) -> tuple[list[ToolInfo], 
     by_name: dict[str, ToolInfo] = {}
     for t in found:
         cur = by_name.get(t.name)
-        if cur is None or (len(t.poisoning_flags) > len(cur.poisoning_flags)) or (len(t.description) > len(cur.description)):
+        if (
+            cur is None
+            or (len(t.poisoning_flags) > len(cur.poisoning_flags))
+            or (len(t.description) > len(cur.description))
+        ):
             by_name[t.name] = t
     return list(by_name.values()), notes
 

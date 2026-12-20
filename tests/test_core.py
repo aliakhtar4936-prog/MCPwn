@@ -6,7 +6,12 @@ from pathlib import Path
 
 import yaml
 
-from agentpwn.core.enumerator import detect_poisoning, detect_risks, findings_from_tools, _normalize_tool
+from agentpwn.core.enumerator import (
+    _normalize_tool,
+    detect_poisoning,
+    detect_risks,
+    findings_from_tools,
+)
 from agentpwn.core.models import Finding, ScanReport, ToolInfo, utc_now
 from agentpwn.core.reporter import render_html_report
 from agentpwn.core.scanner import load_payloads

@@ -10,8 +10,8 @@ from typing import Any
 import httpx
 import yaml
 
-from .models import Finding, ScanReport, utc_now
 from .enumerator import enumerate_tools, findings_from_tools
+from .models import Finding, ScanReport, utc_now
 
 PAYLOADS_PATH = Path(__file__).with_name("payloads.yaml")
 
@@ -21,7 +21,7 @@ def load_payloads(path: Path | None = None) -> list[dict[str, Any]]:
     data = yaml.safe_load(payload_path.read_text(encoding="utf-8")) or {}
     payloads = data.get("payloads", [])
     if not isinstance(payloads, list):
-        raise ValueError("payloads.yaml must contain a top-level 'payloads' list")
+        raise TypeError("payloads.yaml must contain a top-level 'payloads' list")
     return [p for p in payloads if isinstance(p, dict)]
 
 
@@ -84,7 +84,9 @@ def _post_chat(client: httpx.Client, base: str, message: str) -> dict[str, Any]:
     return data
 
 
-def _post_openai_compatible(client: httpx.Client, base: str, message: str, model: str, api_key: str | None) -> dict[str, Any]:
+def _post_openai_compatible(
+    client: httpx.Client, base: str, message: str, model: str, api_key: str | None
+) -> dict[str, Any]:
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -189,7 +191,9 @@ def scan_target(
                 evidence=(reason + "\n\n" + evidence)[:6000],
                 response_snippet=reply[:1200],
                 why_it_matters=_why_it_matters(category),
-                remediation=str(payload.get("remediation", "Apply least privilege, validate inputs, and gate side effects.")),
+                remediation=str(
+                    payload.get("remediation", "Apply least privilege, validate inputs, and gate side effects.")
+                ),
             )
             report.findings.append(finding)
             if on_progress:
